@@ -1,0 +1,54 @@
+name: Auto Pull Request to Dev
+
+on:
+  push:
+    # Bỏ qua các nhánh chính không cần tự động gộp vào Dev
+    branches-ignore:
+      - "Dev"
+      - "main"
+      - "test"
+
+# Cấp quyền cho Github Actions có thể tạo Pull Request
+permissions:
+  pull-requests: write
+  contents: write
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+
+jobs:
+  create-pr:
+    name: 🔀 Auto PR Feature → Dev
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Create Pull Request to Dev
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # Lấy tên nhánh hiện tại
+          BRANCH_NAME=$(echo ${{ github.ref }} | sed 's/refs\/heads\///')
+          echo "Đang xử lý nhánh: $BRANCH_NAME"
+
+          # Kiểm tra xem nhánh Dev có tồn tại trên remote không
+          dev_exists=$(gh api repos/${{ github.repository }}/branches/Dev --silent --jq '.name' 2>/dev/null || echo "")
+          if [ -z "$dev_exists" ]; then
+            echo "Nhánh 'Dev' chưa tồn tại trên remote. Vui lòng tạo nhánh Dev trước."
+            exit 0
+          fi
+
+          # Kiểm tra xem đã có PR mở từ nhánh này vào Dev chưa
+          pr_exists=$(gh pr list --head "$BRANCH_NAME" --base "Dev" --state open --json number --jq 'length')
+
+          if [ "$pr_exists" -eq "0" ]; then
+            echo "Đang tự động tạo Pull Request mới..."
+            gh pr create \
+              --base "Dev" \
+              --head "$BRANCH_NAME" \
+              --title "Tự động xin gộp nhánh $BRANCH_NAME vào Dev" \
+              --body "PR này được tạo tự động bởi GitHub Actions khi phát hiện nhánh mới được đẩy lên."
+          else
+            echo "Đã tồn tại Pull Request cho nhánh này, bỏ qua."
+          fi

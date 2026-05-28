@@ -1,0 +1,74 @@
+name: PR Test to Main Verification
+
+on:
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  pull-requests: read
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+
+jobs:
+  validate-branch:
+    name:  Validate Source Branch
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify Head Branch is test
+        run: |
+          HEAD_BRANCH="${{ github.head_ref }}"
+          echo "Nhánh nguồn (Head branch): $HEAD_BRANCH"
+          if [ "$HEAD_BRANCH" != "test" ]; then
+            echo " ERROR: Nhánh '$HEAD_BRANCH' không được phép PR vào 'main'!"
+            echo "Chỉ chấp nhận Pull Request đi từ nhánh 'test' vào 'main'."
+            exit 1
+          fi
+          echo " Nhánh nguồn hợp lệ."
+
+  check-conflict:
+    name:  Check Merge Conflicts
+    needs: validate-branch
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Verify PR Mergeable Status
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          PR_NUMBER=${{ github.event.pull_request.number }}
+          echo "Checking mergeability for PR #$PR_NUMBER..."
+          MERGEABLE=$(gh pr view $PR_NUMBER --json mergeable --jq '.mergeable')
+          echo "Trạng thái mergeable: $MERGEABLE"
+          
+          if [ "$MERGEABLE" = "CONFLICTING" ]; then
+            echo " ERROR: Phát hiện xung đột dòng code (Merge Conflict)!"
+            exit 1
+          elif [ "$MERGEABLE" = "MERGEABLE" ]; then
+            echo " PR không bị xung đột."
+          else
+            echo " Cảnh báo: Trạng thái merge là $MERGEABLE."
+          fi
+
+  run-tests:
+    name:  Run Integration Tests
+    needs: validate-branch
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 'latest'
+
+      - name: Install Dependencies
+        run: npm install
+
+      - name: Run Test Suite
+        run: npm test

@@ -1,0 +1,29 @@
+# Node.js dependencies
+node_modules/
+/package-lock.json
+*/.agent
+# Runtime data and generated artifacts
+/src/data/
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Environment files
+.env
+.env.local
+.env.*.local
+
+# Archives / compressed files
+*.zip
+*.rar
+*.tar
+*.gz
+
+# IDE/editor settings
+.vscode/
+.idea/
+chrome_tool_profile/
+scratch/

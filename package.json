@@ -1,0 +1,18 @@
+{
+  "name": "scaperdata",
+  "version": "1.0.0",
+  "description": "HTTP-only gzip scanner for muasamcong smart search.",
+  "main": "src/scan/fetchBulkGzip.js",
+  "scripts": {
+    "auth:token": "node src/auth/getRuntimeToken.js",
+    "scan:gzip:bulk": "node src/scan/fetchBulkGzip.js",
+    "test": "node --test"
+  },
+  "keywords": [],
+  "author": "DuyKhang",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "dotenv": "^17.4.2"
+  }
+}

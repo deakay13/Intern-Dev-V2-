@@ -1,0 +1,68 @@
+name: PR Verification
+
+on:
+  pull_request:
+    branches:
+      - Dev
+
+permissions:
+  pull-requests: read
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+
+jobs:
+  check-conflict:
+    name: 🔍 Check Merge Conflicts
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Verify PR Mergeable Status
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          PR_NUMBER=${{ github.event.pull_request.number }}
+          echo "Checking mergeability for PR #$PR_NUMBER..."
+          
+          # Đợi GitHub tính toán trạng thái mergeable (nếu đang ở dạng UNKNOWN)
+          for i in {1..10}; do
+            MERGEABLE=$(gh pr view $PR_NUMBER --json mergeable --jq '.mergeable')
+            if [ "$MERGEABLE" != "UNKNOWN" ]; then
+              break
+            fi
+            echo "Merge status is still unknown, waiting 2s..."
+            sleep 2
+          done
+
+          echo "PR Mergeable Status: $MERGEABLE"
+          
+          if [ "$MERGEABLE" = "CONFLICTING" ]; then
+            echo "❌ ERROR: Phát hiện xung đột dòng code (Merge Conflict) trên PR này!"
+            echo "Vui lòng giải quyết xung đột trên máy cá nhân trước khi merge."
+            exit 1
+          elif [ "$MERGEABLE" = "MERGEABLE" ]; then
+            echo "✅ PR không bị xung đột (No conflicts detected)."
+          else
+            echo "⚠️ Cảnh báo: Trạng thái merge là $MERGEABLE."
+          fi
+
+  run-tests:
+    name: 🧪 Run Integration Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 'latest'
+
+      - name: Install Dependencies
+        run: npm install
+
+      - name: Run Test Suite
+        run: npm test
