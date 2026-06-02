@@ -1,287 +1,424 @@
-# Intern-Dev
+# Intern-Dev V2
 
-Node.js ESM pipeline cho dữ liệu mua sắm công. Luồng vận hành chính lấy danh sách gói thầu **CNTTT** qua smart search, lấy detail theo snapshot, ghi JSON trung gian, clean dữ liệu và import vào SQL Server.
+Node.js ESM scraper cho dữ liệu mua sắm công. Hệ thống hiện ưu tiên tốc độ tải gzip:
 
-## Luồng Chính
+- Lấy runtime token/cookie từ `muasamcong.mpi.gov.vn`.
+- Tải smart-search gzip, giải nén ngay để lọc metadata và chia input detail.
+- Tải detail gzip, lưu raw `.gz` và stream extracted JSON theo group ngay trong cùng job.
 
-`npm run job` không ghi DB ở bước search/detail raw. DB chỉ được ghi sau khi dữ liệu đã clean:
+Runtime data, token, gzip, JSON output và log nằm trong `src/data/**` và không nên commit.
 
-```text
-harvestTokens()
--> scraperScanV2()
--> ghi src/data/json/scraperdata.json
--> extractDetailRecords()
--> ghi src/data/final_detail_data.json
--> build src/data/clean_data.json
--> import clean DB
--> ghi src/data/json/last-run-summary.json
--> flush logs
-```
+## Lệnh Chính
 
-Các bảng clean chính:
-
-- `dbo.ThongTinGoiThau`
-- `dbo.LoThau`
-- `dbo.NhaThauTrungThau`
-- `dbo.GiaTrungThauHangHoa`
-- `dbo.Logs`
-
-Luồng chính không cập nhật `dbo.ThongTinThau` và không ghi raw detail vào `dbo.ThongTinThauDetail`.
-
-## Schema Clean
-
-Clean schema hiện dùng quan hệ trực tiếp, không dùng `idThongBao` làm khóa trung gian:
-
-```text
-ThongTinGoiThau.id
-  -> NhaThauTrungThau.goiThauId
-  -> GiaTrungThauHangHoa.nhaThauId
-
-ThongTinGoiThau.maTbmt
-  -> LoThau.maTbmt
-```
-
-Lưu ý:
-
-- `NhaThauTrungThau.goiThauId` trỏ về `ThongTinGoiThau.id`.
-- `GiaTrungThauHangHoa.id` là scoped hash theo gói thầu, nhà thầu, phần/lô, raw item id và vị trí dòng. Không dùng trực tiếp `item.id` từ nguồn vì ID nguồn có thể trùng giữa nhiều gói/nhà thầu.
-- Importer dedupe child rows theo primary key trước khi insert và xóa dữ liệu child cũ theo khóa phù hợp trước khi ghi lại.
-
-## Lệnh Chạy
-
-| Lệnh | Mục đích |
-| --- | --- |
-| `npm run job` | Đăng ký cron theo `CRON_SCHEDULE`. Mặc định 30 phút/lần. |
-| `npm run job:pipeline` | Chạy một lần full flow: harvest -> scan CNTTT -> detail -> clean JSON -> import DB. |
-| `npm run job:detail` | Legacy/debug: chạy detail từ snapshot hiện có, build clean JSON và import DB. |
-| `npm run job:detail:extract` | Legacy/debug: chỉ lấy detail và ghi `final_detail_data.json`. |
-| `npm run scraper:clean` | Chỉ đọc `final_detail_data.json` và ghi `clean_data.json`, không ghi DB. |
-| `npm run job:clean` | Chỉ import `clean_data.json` vào 4 bảng clean. |
-| `npm run job:data:status` | Kiểm tra runtime files và DB counts ở chế độ read-only. |
-| `npm run job:hsmt:yckt` | Chạy full pipeline Chương V/YCKT: extract -> download -> OCR -> import metadata. |
-| `npm run job:hsmt:yckt:extract` | Lấy metadata Chương V/YCKT từ HSMT endpoint. |
-| `npm run job:hsmt:yckt:download` | Tải file YCKT đã chọn và chuẩn hóa PDF đầu vào. |
-| `npm run job:hsmt:yckt:ocr` | Chạy OCR, tạo searchable PDF và text sidecar. |
-| `npm run job:hsmt:yckt:import` | Import metadata/path/hash YCKT vào DB. |
-| `npm test` | Chạy toàn bộ test suite. |
-
-Chạy full flow một lần:
+Chạy từ đầu:
 
 ```powershell
-npm run job:pipeline
+npm run db:setup
+npm run auth:token
+npm run scan:gzip:bulk
+npm run scan:gzip:details
+npm run db:import:details
 ```
 
-Chạy từng bước detail/clean:
+Các script hiện có:
 
-```powershell
-npm run job:detail:extract
-npm run scraper:clean
-npm run job:clean
-```
+- `npm run auth:token`: lấy runtime token, cookie và endpoint smart-search.
+- `npm run scan:gzip:bulk`: tải smart-search gzip, giải nén ngay, merge `filtered.json`, chia 3 file input detail.
+- `npm run scan:gzip:details`: đọc 3 file input, tải/lưu raw detail gzip và ghi luôn 3 file extracted JSON theo group.
+- `npm run scan:gzip:extract`: chạy lại giải nén từ raw detail gzip đã có, chỉ dùng khi cần rebuild extracted JSON.
+- `npm run db:setup`: tạo database nếu chưa có, tạo schema và các bảng SQL Server cần cho import.
+- `npm run db:import:details`: bulk insert detail extracted vào staging table rồi `MERGE` vào bảng raw chính.
+- `npm test`: chạy test suite bằng `node --test`.
 
-## HSMT Chương V / YCKT
-
-Pipeline YCKT là luồng riêng, không nằm trong cron chính. Nguồn input là snapshot CNTTT trong `src/data/json/scraperdata.json`.
-
-Luồng:
+## Luồng Dữ Liệu
 
 ```text
-scraperdata.json
--> HSMT extract: lấy chapterCode=P2 và template pcode=P2
--> chọn file theo role: fileTech -> file -> attachFiles -> sharedFiles
--> download PDF hoặc archive chứa PDF
--> OCR/text sidecar
--> import metadata/path/hash vào dbo.HsmtYeuCauKyThuat
+auth:token
+-> src/data/json/auth/runtime-token.json
+
+scan:gzip:bulk
+-> src/data/json/gzip/page-xxxx.gz
+-> src/data/json/filtered.json
+-> src/data/json/by-bidform/ttc-ldt.json
+-> src/data/json/by-bidform/ttc-vk-adb.json
+-> src/data/json/by-bidform/detail.json
+
+scan:gzip:details
+-> src/data/json/detail/gzip/ttc-ldt/*.gz
+-> src/data/json/detail/gzip/ttc-vk-adb/*.gz
+-> src/data/json/detail/gzip/detail/*.gz
+-> src/data/json/detail/extracted/ttc-ldt.json
+-> src/data/json/detail/extracted/ttc-vk-adb.json
+-> src/data/json/detail/extracted/detail.json
+-> src/data/json/detail/extracted/manifest.json
+
+db:setup
+-> SQL Server database/schema
+-> dbo.ImportRun
+-> dbo.ThongTinThauDetailRaw
+-> dbo.ThongTinThauDetailRawStaging
+-> các bảng nghiệp vụ theo sơ đồ:
+   THONG_BAO_MOI_THAU, HO_SO_MOI_THAU, THONG_TIN_CO_BAN,
+   THONG_TIN_CHUNG, THONG_TIN_GOI_THAU,
+   DIA_DIEM_THGT, LO_THAU, THONG_TIN_HOP_DONG,
+   NHA_THAU_TRUNG_THAU, GIA_TRUNG_THAU_HANG_HOA,
+   THONG_TIN_CHAO_GIA, THONG_TIN_CHI_TIET_HOP_DONG,
+   CHU_DAU_TU, NHA_THAU, THONG_TIN_DU_THAU,
+   THONG_TIN_QUYET_DINH_PHE_DUYET, BEN_MOI_THAU,
+   TT_CHUNG_KHLCNT
+
+db:import:details
+-> bulk insert vào dbo.ThongTinThauDetailRawStaging
+-> MERGE vào dbo.ThongTinThauDetailRaw
+-> ghi kết quả vào dbo.ImportRun
 ```
 
-Downloader hiện không tải blind toàn bộ `sharedFiles`. Metadata giữ:
+Log job được ghi vào:
 
-- `sourceRoles`
-- `primarySourceRole`
-- `declaredFileNames`
-- `chapterTemplateCode`
-- `chapterName`
-- `remoteFileName`
-- `remoteSize`
-- `candidateScore`
-- `candidateDecision`
+```text
+src/data/log/*.log
+```
 
-Quy tắc chọn file v1:
+## Đánh Giá Tổng Thể
 
-- Ưu tiên `fileTech`.
-- Nếu không có `fileTech`, xét `file`, rồi `attachFiles`.
-- `sharedFiles` chỉ được xét sau khi HEAD để lấy filename/extension thật.
-- File có dấu hiệu bản vẽ, thiết kế, CAD, scan, quyết định, dự toán bị hạ điểm hoặc skip.
-- `.doc` và `.docx` được ghi vào skip do policy v1 chỉ tải PDF/archive, không tính là lỗi download.
-- Mỗi gói thầu chỉ tải một candidate chính; nếu candidate chính lỗi thì thử fallback tiếp theo.
-- Khi chạy lại, downloader không tải lại file đã có trong manifest, coi record đã OCR xong là sẵn sàng dù PDF gốc đã bị xóa, tự recover PDF còn nằm trong `pdf/`, và ưu tiên retry lỗi thật trước record mới.
-- File `.bin` đã HEAD thành công được cache trong `hsmt_yckt_remote_info_cache.json` để lần chạy sau không gọi HEAD lại.
+Luồng chạy chính hiện có 5 bước:
 
-Runtime YCKT mặc định:
+```powershell
+npm run db:setup
+npm run auth:token
+npm run scan:gzip:bulk
+npm run scan:gzip:details
+npm run db:import:details
+```
 
-| Path | Vai trò |
-| --- | --- |
-| `src/data/hsmt-yckt/hsmt_yckt_metadata.json` | Metadata P2 và role file. |
-| `src/data/hsmt-yckt/hsmt_yckt_files.json` | Manifest file đã chọn/tải. |
-| `src/data/hsmt-yckt/hsmt_yckt_download_failures.json` | Lỗi download thật cần retry hoặc kiểm tra. |
-| `src/data/hsmt-yckt/hsmt_yckt_download_skips.json` | Candidate bị bỏ qua đúng policy như `.docx`, bản vẽ, candidate thấp ưu tiên. |
-| `src/data/hsmt-yckt/hsmt_yckt_remote_info_cache.json` | Cache filename/extension lấy từ HEAD cho file `.bin`. |
-| `src/data/hsmt-yckt/hsmt_yckt_ocr.json` | Kết quả OCR và path output. |
-| `src/data/hsmt-yckt/pdf/` | PDF đã chọn trước OCR. Mặc định bị xóa sau OCR thành công nếu `HSMT_YCKT_KEEP_SELECTED_PDF=false`. |
-| `src/data/hsmt-yckt/ocr-pdf/` | Searchable PDF sau OCR. |
-| `src/data/hsmt-yckt/text/` | Text sidecar dùng cho lọc bước sau. |
-| `src/data/hsmt-yckt/tmp/` | Temp archive/extract, được cleanup sau download. |
+Sơ đồ chi tiết:
 
-Dependency ngoài cho archive/OCR:
+```text
+[1. Lấy runtime token]
+        |
+        v
+src/data/json/auth/runtime-token.json
+        |
+        v
+[2. Bulk smart-search]
+        |
+        |- Gọi smart-search API
+        |- Tải gzip page
+        |- Lưu raw gzip page
+        |- Giải nén ngay trong RAM
+        |- Lọc metadata cần cho detail
+        |- Merge vào filtered.json
+        `- Chia thành 3 file input detail
+        |
+        v
+src/data/json/by-bidform/
+        |
+        |- ttc-ldt.json
+        |- ttc-vk-adb.json
+        `- detail.json
+        |
+        v
+[3. Tải detail gzip và stream extracted JSON theo 3 nhóm API]
+        |
+        |- Chạy song song 3 group
+        |- Mỗi group chạy nhiều request detail
+        |- Tải response gzip
+        |- Decode JSON từ response stream
+        |- Validate JSON để chắc endpoint trả đúng dữ liệu
+        |- Lưu raw .gz xuống disk
+        `- Ghi extracted JSON theo group qua .json.tmp
+        |
+        v
+src/data/json/detail/gzip/
+        |
+        |- ttc-ldt/*.gz
+        |- ttc-vk-adb/*.gz
+        `- detail/*.gz
+        |
+        v
+src/data/json/detail/extracted/
+        |
+        |- ttc-ldt.json
+        |- ttc-vk-adb.json
+        |- detail.json
+        `- manifest.json
+        |
+        v
+[4. Import SQL Server]
+        |
+        |- Đọc 3 file extracted theo group
+        |- Đọc metadata tương ứng trong by-bidform
+        |- Map thành raw detail row
+        |- Bulk insert vào staging table
+        |- MERGE theo recordKey vào bảng raw chính
+        `- Ghi thống kê vào ImportRun
+        |
+        v
+SQL Server
+        |
+        |- dbo.ThongTinThauDetailRawStaging
+        |- dbo.ThongTinThauDetailRaw
+        `- dbo.ImportRun
+```
 
-- 7-Zip (`7z`)
-- Tesseract OCR
-- Ghostscript
-- OCRmyPDF
-- Vietnamese traineddata cho Tesseract (`vie`)
-- Python package `pdfplumber` và `pypdf`
+Kết luận vận hành:
 
-OCR/Text flow hiện tại:
+- `auth:token` tạo token dùng chung cho bulk và detail.
+- `scan:gzip:bulk` vừa tải gzip smart-search vừa giải nén ngay để tạo `filtered.json` và 3 file input detail.
+- `scan:gzip:details` tải/lưu raw detail gzip và ghi extracted JSON group ngay trong cùng job.
+- `scan:gzip:extract` là lệnh phụ để rebuild extracted JSON từ raw gzip khi cần, không còn là bước bắt buộc trong luồng chính.
+- `db:setup` phải chạy trước import để tạo database/schema/table.
+- `db:import:details` chỉ import raw detail vào SQL Server; bước lọc/chuẩn hóa dữ liệu nên chạy sau bảng raw.
 
-- OCRmyPDF chỉ tạo searchable PDF trong `ocr-pdf/`.
-- Text trong `text/` được tách lại từ searchable PDF bằng Python helper `src/tools/extract_pdf_text.py`.
-- Helper ưu tiên `pdfplumber.extract_text(layout=True)`, fallback sang `pypdf.extract_text()`.
-- Quality gate đánh dấu text quá ngắn, text chỉ có `[OCR skipped...]`, hoặc file có dấu hiệu sai tài liệu như quyết định/bản vẽ/thiết kế mà không có anchor YCKT.
-- DB chỉ lưu path/hash/metadata chất lượng text, không lưu raw text lớn.
+## Nhóm API Detail
 
-## File Runtime
+Bulk scan chỉ giữ các trường metadata cần để gọi detail:
 
-Không commit runtime artifacts, secrets, cookie, token, auth JSON hoặc logs.
+- `id`
+- `notifyId`
+- `notifyNo`
+- `bidForm`
+- `status`
+- `statusForNotify`
 
-| Path | Vai trò |
-| --- | --- |
-| `src/data/json/auth.json` | Auth/header/payload capture từ harvest. |
-| `src/data/json/scraperdata.json` | Snapshot search CNTTT gần nhất. |
-| `src/data/final_detail_data.json` | Detail records đã lấy từ snapshot. |
-| `src/data/clean_data.json` | JSON clean theo 4 bảng. |
-| `src/data/json/last-run-summary.json` | Summary gần nhất: `scan`, `detail`, `detailJson`, `cleanJson`, `cleanImport`, `error`. |
-| `src/data/json/pipeline-job.lock` | Lock chống chạy chồng cron. |
-| `src/data/json/detail-direct-checkpoint.json` | Checkpoint detail nếu job dừng giữa chừng. |
-| `src/data/json/detail-direct-failures.json` | Failure detail sau retry, không chứa auth/cookie/header. |
-| `src/data/logs/*.log` | Log runtime. |
+Sau đó record được chia theo `bidForm`:
 
-## Cấu Hình Chính
+- `ttc-ldt.json`: `CGTT`, `CHCT`, `DTHC`, `DTRR`, `TVCN`
+- `ttc-vk-adb.json`: `KHAC`
+- `detail.json`: `CGTTRG`
 
-Tạo `.env` từ file mẫu rồi điền thông tin DB/local phù hợp:
+Endpoint tương ứng:
+
+- `CGTT`, `CHCT`, `DTHC`, `DTRR`, `TVCN` -> `DETAIL_URL_LDT`
+- `KHAC` -> `DETAIL_URL_VK_ADB`
+- `CGTTRG` -> `DETAIL_URL_CGTTRG`
+
+## Cơ Chế Gzip
+
+Bulk smart-search:
+
+- Gọi smart-search với `Accept-Encoding: gzip`.
+- Lưu raw gzip xuống `src/data/json/gzip/*.gz`.
+- Dùng luôn JSON đã giải nén từ response để merge `filtered.json`.
+- Page đầu chỉ tải một lần để lấy `totalPages` và dùng lại cho merge.
+- Chỉ đọc lại gzip từ disk khi page đã có sẵn từ lần chạy trước.
+
+Detail download:
+
+- Đọc 3 file input trong `src/data/json/by-bidform/`.
+- Chạy song song theo group API.
+- Mỗi request detail tải response, decode JSON trong lúc nhận body, validate JSON và lưu raw `.gz`.
+- Ghi extracted JSON theo từng group bằng stream `.json.tmp`, giữ thứ tự record bằng hàng đợi nội bộ.
+- File extracted chỉ rename thành `.json` khi group hoàn tất không lỗi.
+
+Detail extract:
+
+- Đọc gzip đã có trong `src/data/json/detail/gzip/`.
+- Giải nén theo `DETAIL_EXTRACT_CHUNK_SIZE`.
+- Ghi stream vào 3 file JSON theo group trong `src/data/json/detail/extracted/`.
+- File group được ghi qua `.json.tmp`, chỉ rename thành `.json` khi group hoàn tất không thiếu/lỗi gzip.
+- Đây là lệnh rebuild thủ công, không bắt buộc sau `scan:gzip:details`.
+
+## Cấu Hình
+
+Tạo `.env` từ file mẫu:
 
 ```powershell
 Copy-Item .env.example .env
 ```
 
-`.env.example` chỉ chứa giá trị mẫu an toàn. Không commit `.env`, cookie, token capture, `auth.json` hoặc runtime data.
-
-Các biến quan trọng trong `.env`:
+Các biến đang dùng:
 
 ```env
-PORT=5000
-CRON_SCHEDULE=*/30 * * * *
-DB_IMPORT_CHUNK_SIZE=1000
-TARGET_URL=https://muasamcong.mpi.gov.vn/web/guest/contractor-selection?render=index
-PUPPETEER_HEADLESS=true
+PORTAL_ORIGIN=https://muasamcong.mpi.gov.vn
+PORTAL_PAGE_URL=https://muasamcong.mpi.gov.vn/web/guest/contractor-selection?render=index
+SMART_SEARCH_URL=https://muasamcong.mpi.gov.vn/o/egp-portal-contractor-selection-v2/services/smart/search
 
+PAGE_START=0
+PAGE_END=199
+PAGE_SIZE=50
+CONCURRENCY=10
+REQUEST_TIMEOUT_MS=60000
+RETRY_DELAY_MS=30000
+FORCE_REFRESH=true
+MERGE_MODE=incremental
+SCAN_EARLY_EXIT_ON_EXISTING=true
+
+SEARCH_KEYWORD=
+STATUS_FOR_NOTIFY=CNTTT
+BID_CLOSE_DATE_TO=now
+
+DETAIL_FORCE_REFRESH=false
+DETAIL_REQUEST_DELAY_MS=300
+DETAIL_GROUP_PARALLELISM=3
+DETAIL_CONCURRENCY_PER_GROUP=3
+DETAIL_MAX_ATTEMPTS=12
+DETAIL_COOLDOWN_MS=180000
+DETAIL_COOLDOWN_EVERY_FAILURES=3
+DETAIL_EXTRACT_CHUNK_SIZE=500
+DETAIL_ENABLED_BID_FORMS=CGTT,CHCT,DTHC,DTRR,TVCN,KHAC,CGTTRG
+
+DETAIL_URL_LDT=https://muasamcong.mpi.gov.vn/o/egp-portal-contractor-selection-v2/services/lcnt_tbmt_ttc_ldt?token=
+DETAIL_URL_VK_ADB=https://muasamcong.mpi.gov.vn/o/egp-portal-contractor-selection-v2/services/lcnt_tbmt_ttc_vk_adb?token=
+DETAIL_URL_CGTTRG=https://muasamcong.mpi.gov.vn/o/egp-portal-contractor-selection-v2/services/online-reoffer/detail
+
+DB_SERVER=localhost
+DB_PORT=1433
+DB_DATABASE=InternDevV2
 DB_USER=
 DB_PASSWORD=
-DB_SERVER=localhost
-DB_DATABASE=
-
-SCAN_CONCURRENCY=10
-SCAN_PAGE_SIZE=50
-SCAN_INITIAL_PAGE_SIZE=100
-SCAN_STATUS_FOR_NOTIFY=CNTTT
-
-DETAIL_BATCH_SIZE=25
-DETAIL_SAVE_EVERY_PAGES=5
-DETAIL_MAX_PAGES=400
-DETAIL_TARGET_RECORDS=10000
-DETAIL_CONCURRENCY=10
-DETAIL_REQUEST_TIMEOUT_MS=20000
-DETAIL_RETRY_ATTEMPTS=3
-DETAIL_RETRY_BASE_DELAY_MS=500
-DETAIL_STOP_ON_AUTH_ERROR=true
-DETAIL_CHUNK_DELAY_MS=700
-DETAIL_MAX_CONSECUTIVE_FAILURES=30
-DETAIL_ENABLED_BID_FORMS=
-CLEAN_ENABLED_BID_FORMS=CGTTRG,DTRR,CHCT
-DETAIL_PAGE_DELAY_MS=500
-DETAIL_URL=https://muasamcong.mpi.gov.vn/o/egp-portal-contractor-selection-v2/services/online-reoffer/detail
-DETAIL_URL_CHCT=https://muasamcong.mpi.gov.vn/o/egp-portal-contractor-selection-v2/services/lcnt_tbmt_ttc_ldt?token=1
-DETAIL_URL_DTRR=https://muasamcong.mpi.gov.vn/o/egp-portal-contractor-selection-v2/services/lcnt_tbmt_ttc_ldt?token=1
-
-HSMT_URL=https://muasamcong.mpi.gov.vn/o/egp-portal-contractor-selection-v2/services/lcnt_tbmt_hsmt?token=1
-HSMT_FILE_URL=https://filemsc.muasamcong.gov.vn/edoc-proxy-service/api/un-security/file/share
-HSMT_CONCURRENCY=10
-HSMT_TARGET_RECORDS=10000
-HSMT_CHUNK_DELAY_MS=500
-HSMT_DOWNLOAD_CONCURRENCY=5
-HSMT_DOWNLOAD_DELAY_MS=300
-
-HSMT_YCKT_OUTPUT_DIR=src/data/hsmt-yckt
-HSMT_YCKT_CONCURRENCY=10
-HSMT_YCKT_TARGET_RECORDS=10000
-HSMT_YCKT_DOWNLOAD_CONCURRENCY=7
-HSMT_YCKT_DOWNLOAD_TIMEOUT_MS=20000
-HSMT_YCKT_DOWNLOAD_CHECKPOINT_EVERY_BATCH=true
-HSMT_YCKT_REMOTE_INFO_CACHE=true
-HSMT_YCKT_DOWNLOAD_RETRY_PRIORITY=true
-HSMT_YCKT_OCR_CONCURRENCY=1
-HSMT_YCKT_KEEP_SELECTED_PDF=false
-HSMT_YCKT_OCR_LANGUAGES=vie+eng
-HSMT_YCKT_TEXT_MIN_CHARS=300
-HSMT_YCKT_PYTHON_PATH=python
-HSMT_YCKT_ARCHIVE_TOOL_PATH=7z
-HSMT_YCKT_OCR_EXTRA_PATHS=
-HSMT_YCKT_TESSDATA_PREFIX=
-
-LOG_FLUSH_SIZE=25
-LOG_FLUSH_INTERVAL_MS=2000
-DELETE_LOGS_CRON=0 0 * * *
-LOG_RETENTION_DAYS=7
+DB_ENCRYPT=false
+DB_TRUST_SERVER_CERTIFICATE=true
+DB_CONNECTION_TIMEOUT_MS=30000
+DB_REQUEST_TIMEOUT_MS=120000
+DB_IMPORT_CHUNK_SIZE=1000
+DB_SCHEMA=dbo
 ```
 
-## Module Chính
+Ghi chú cấu hình:
 
-| Khu vực | Trách nhiệm |
-| --- | --- |
-| `src/pipeline/runPipeline.js` | Orchestrate full cron flow, không map SQL trực tiếp. |
-| `src/scan/harvester.js` | Capture endpoint/header/cookie/payload thật. |
-| `src/scan/scanner.js` | Scan smart search CNTTT và ghi snapshot. |
-| `src/scan/searchClient.js` | Build payload/search API client, giữ filter `statusForNotify=CNTTT`. |
-| `src/scan/scraperdata_detail.js` | Lấy detail từ snapshot. |
-| `src/scan/scraperdata_clean.js` | Clean từ detail JSON sang clean JSON. |
-| `src/db/cleanMapper.js` | Map detail record sang clean table rows. |
-| `src/db/cleanJson.js` | Ghi `final_detail_data.json` và `clean_data.json`. |
-| `src/db/cleanImporter.js` | Import clean JSON vào SQL Server. |
-| `src/scan/hsmt_yckt_extractor.js` | Extract metadata Chương V/YCKT. |
-| `src/scan/hsmt_yckt_downloader.js` | Chọn/tải candidate YCKT theo role và scoring. |
-| `src/scan/hsmt_yckt_ocr.js` | OCR PDF, sinh searchable PDF và text sidecar. |
-| `src/db/hsmtYcktImporter.js` | Import metadata/path/hash YCKT vào DB. |
-| `src/logging/*` | File log và DB log. |
+- `BID_CLOSE_DATE_TO=now`: dùng thời điểm chạy job, không cố định ngày.
+- `FORCE_REFRESH=true`: tải lại page/detail thay vì ưu tiên file gzip cũ.
+- `MERGE_MODE=incremental`: prepend record mới vào `filtered.json` cũ, giữ dữ liệu cũ phía sau.
+- `SCAN_EARLY_EXIT_ON_EXISTING=true`: khi chạy incremental và gặp record đã có, bulk có thể dừng sớm.
+- `DETAIL_GROUP_PARALLELISM=3`: chạy cùng lúc tối đa 3 nhóm detail.
+- `DETAIL_CONCURRENCY_PER_GROUP`: số request song song trong mỗi nhóm.
+- `DETAIL_REQUEST_DELAY_MS`: khoảng giãn nhịp bắt đầu request trong từng nhóm, dùng qua Bottleneck `minTime`.
+- `DETAIL_COOLDOWN_MS` và `DETAIL_COOLDOWN_EVERY_FAILURES`: nghỉ tạm khi gặp nhiều tín hiệu bị chặn hoặc lỗi mạng liên tiếp.
+- `DETAIL_EXTRACT_CHUNK_SIZE`: số record trong mỗi chunk khi giải nén detail gzip.
+- `DB_USER` và `DB_PASSWORD`: tài khoản SQL Server dùng cho `mssql`; hiện hệ thống dùng SQL authentication.
+- `DB_SERVER`: có thể là host thường như `localhost` hoặc SQL Server instance như `DogKon\DOGKON`.
+- `DB_DATABASE`: database sẽ được tạo bởi `npm run db:setup` nếu chưa tồn tại.
+- `DB_PORT`: chỉ dùng khi `DB_SERVER` không có instance name. Nếu `DB_SERVER` có dạng `host\instance`, hệ thống dùng `instanceName` thay cho `port`.
+- `DB_IMPORT_CHUNK_SIZE`: số dòng mỗi lần bulk insert vào staging table.
+
+## SQL Server Import
+
+Luồng import dùng `mssql` theo mô hình staging table:
+
+```text
+src/data/json/detail/extracted/*.json
+        |
+        v
+mapper raw detail row
+        |
+        v
+dbo.ThongTinThauDetailRawStaging
+        |
+        v
+MERGE theo recordKey
+        |
+        v
+dbo.ThongTinThauDetailRaw
+```
+
+Thứ tự đúng:
+
+```powershell
+npm run db:setup
+npm run db:import:details
+```
+
+`db:setup` tạo:
+
+- Database theo `DB_DATABASE` nếu chưa có.
+- Schema theo `DB_SCHEMA`.
+- `ThongTinThauDetailRaw`: bảng raw chính, giữ JSON detail gốc và metadata khóa.
+- `ThongTinThauDetailRawStaging`: bảng staging cho bulk insert.
+- `ImportRun`: bảng ghi trạng thái, số dòng đọc/stage/insert/update.
+- Các bảng nghiệp vụ theo sơ đồ:
+  - `THONG_BAO_MOI_THAU`
+  - `HO_SO_MOI_THAU`
+  - `THONG_TIN_CO_BAN`
+  - `THONG_TIN_CHUNG`
+  - `THONG_TIN_GOI_THAU`
+  - `DIA_DIEM_THGT`
+  - `LO_THAU`
+  - `THONG_TIN_HOP_DONG`
+  - `NHA_THAU_TRUNG_THAU`
+  - `GIA_TRUNG_THAU_HANG_HOA`
+  - `THONG_TIN_CHAO_GIA`
+  - `THONG_TIN_CHI_TIET_HOP_DONG`
+  - `CHU_DAU_TU`
+  - `NHA_THAU`
+  - `THONG_TIN_DU_THAU`
+  - `THONG_TIN_QUYET_DINH_PHE_DUYET`
+  - `BEN_MOI_THAU`
+  - `TT_CHUNG_KHLCNT`
+
+Các bảng theo sơ đồ hiện chưa tạo foreign key; quan hệ sẽ bổ sung sau. Một số bảng đầu đã được thay bằng cột nghiệp vụ đúng theo yêu cầu:
+
+- `THONG_BAO_MOI_THAU`: `Id`, `IdTTC`, `IdHSMT`.
+- `HO_SO_MOI_THAU`: `IdHSMT`, `IdTBMT`, `Phan2YeuCauKyThuat`, `MauDuLieu`, `FileTaiLieu`.
+- `THONG_TIN_CHUNG`: `IdTTC`, `IdTTGT`.
+- `THONG_TIN_CO_BAN`: `IdTTCB`, `MaTbmt`, `NgayDangTaiThau`, `idTTCKHLCNT`.
+
+Các bảng nghiệp vụ còn lại vẫn là skeleton và sẽ được thay cột dần khi chốt mapping từ JSON.
+
+`db:import:details`:
+
+- Đọc `src/data/json/detail/extracted/ttc-ldt.json`, `ttc-vk-adb.json`, `detail.json`.
+- Đọc metadata tương ứng trong `src/data/json/by-bidform/`.
+- Bulk insert theo chunk vào staging.
+- `MERGE` vào bảng raw chính theo `recordKey`.
+- Không làm sạch/lọc nghiệp vụ ở bước này; lọc dữ liệu nên chạy sau khi raw đã nằm trong SQL Server.
+
+## Cấu Trúc Module
+
+- `src/config/appConfig.js`: đọc và chuẩn hóa env, khai báo path runtime.
+- `src/auth/getRuntimeToken.js`: lấy token/cookie từ trang portal.
+- `src/scan/fetchBulkGzip.js`: orchestration bulk smart-search, merge metadata và chia input detail.
+- `src/scan/fetchDetailGzip.js`: orchestration tải detail gzip, retry/cooldown và lưu raw `.gz`.
+- `src/scan/extractDetailGzip.js`: giải nén detail gzip sau khi tải xong và ghi JSON group.
+- `src/scan/detailApiGroups.js`: mapping `bidForm` sang group API/detail file.
+- `src/scan/gzipSupport.js`: helper dùng chung cho HTTP `undici.Pool`, gzip decode, retry delay, concurrency và ghi file atomic.
+- `src/db/setupDatabase.js`: tạo SQL Server database/schema/table.
+- `src/db/importDetailRecords.js`: import detail extracted vào SQL Server bằng bulk insert và MERGE.
+- `src/db/detailRowMapper.js`: mapper thuần từ metadata/detail JSON sang raw SQL row.
+- `src/db/detailSchema.js`: khai báo SQL schema và câu MERGE.
+- `src/db/procurementSchema.js`: khai báo bảng nghiệp vụ theo sơ đồ, chưa tạo foreign key.
+- `src/db/sqlServerPool.js`: cấu hình và tạo connection pool `mssql`.
+- `src/logging/jobLogFile.js`: ghi log runtime theo job.
+- `test/mergeIncrementalRecords.test.js`: test merge, grouping, endpoint token và payload detail.
+
+## Nguyên Tắc Thiết Kế
+
+- Config chỉ đọc ở `src/config/appConfig.js`.
+- HTTP/gzip/concurrency dùng helper chung trong `gzipSupport.js`.
+- Mapping `bidForm` tập trung ở `detailApiGroups.js`.
+- Bulk scan chỉ xử lý metadata search, không biết các bước lưu trữ ngoài raw file.
+- Detail download xử lý endpoint detail, raw gzip output và extracted JSON group trong cùng job.
+- Detail extract là lệnh rebuild từ raw gzip, tách khỏi luồng chính.
+- DB import chỉ nhận JSON đã extract và ghi raw vào SQL Server; không gọi API, không giải nén gzip.
+- Mapping SQL tách riêng trong mapper/schema để bước lọc dữ liệu sau này không làm bẩn scan module.
+- Runtime artifacts nằm trong `src/data/**`, không trộn vào source code.
+
+## Dọn Runtime Data
+
+Nếu muốn chạy lại từ đầu, có thể xóa dữ liệu runtime dưới:
+
+```text
+src/data/json/
+```
+
+Sau khi xóa, chạy lại:
+
+```powershell
+npm run auth:token
+npm run scan:gzip:bulk
+npm run scan:gzip:details
+npm run db:import:details
+```
 
 ## Kiểm Chứng
 
+Trước khi báo hoàn tất hoặc trước khi chạy dữ liệu lớn:
+
 ```powershell
+node --check src/scan/fetchBulkGzip.js
+node --check src/scan/fetchDetailGzip.js
+node --check src/scan/extractDetailGzip.js
+node --check src/db/setupDatabase.js
+node --check src/db/importDetailRecords.js
 npm test
-```
-
-Trước khi chạy full production/pilot lớn, nên chạy nhỏ bằng env target riêng, ví dụ:
-
-```powershell
-$env:DETAIL_TARGET_RECORDS="100"
-npm run job:pipeline
-```
-
-Với YCKT:
-
-```powershell
-$env:HSMT_YCKT_TARGET_RECORDS="100"
-$env:HSMT_YCKT_OUTPUT_DIR="src/data/hsmt-yckt-pilot-100"
-npm run job:hsmt:yckt:extract
-npm run job:hsmt:yckt:download
-npm run job:hsmt:yckt:ocr
-npm run job:hsmt:yckt:import
 ```

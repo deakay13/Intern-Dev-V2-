@@ -115,14 +115,12 @@ function isExecutedDirectly() {
 }
 
 if (isExecutedDirectly()) {
-  const outputFile = process.env.RUNTIME_TOKEN_FILE || DEFAULT_OUTPUT_FILE;
-
   try {
     const result = await getRuntimeToken();
-    await writeJson(outputFile, result);
+    await writeJson(DEFAULT_OUTPUT_FILE, result);
     console.log(`Runtime token: ${result.token}`);
     console.log(`Endpoint: ${result.endpoint}`);
-    console.log(`Saved: ${outputFile}`);
+    console.log(`Saved: ${DEFAULT_OUTPUT_FILE}`);
   } catch (error) {
     process.exitCode = 1;
     console.error(`Get runtime token failed: ${error.message}`);
