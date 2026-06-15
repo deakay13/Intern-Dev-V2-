@@ -1,0 +1,154 @@
+name: msc-pipeline
+
+x-app-service: &app-service
+  image: msc-pipeline-app:local
+  profiles: ["streaming"]
+  env_file:
+    - .env
+  environment:
+    DEPLOYMENT_MODE: docker-compose-streaming
+    REDIS_URL: redis://redis:6379/0
+    RABBITMQ_URL: amqp://${RABBITMQ_DEFAULT_USER:-guest}:${RABBITMQ_DEFAULT_PASS:-guest}@rabbitmq:5672
+  depends_on:
+    rabbitmq:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+  volumes:
+    - ./src/data:/app/src/data
+  networks:
+    - msc-pipeline
+
+services:
+  auth-redis-service:
+    <<: *app-service
+    build:
+      context: .
+    environment:
+      DEPLOYMENT_MODE: docker-compose-streaming
+      SERVICE_NAME: auth-redis-service
+      REDIS_URL: redis://redis:6379/0
+      RABBITMQ_URL: amqp://${RABBITMQ_DEFAULT_USER:-guest}:${RABBITMQ_DEFAULT_PASS:-guest}@rabbitmq:5672
+    command: ["npm", "run", "auth:token:redis"]
+
+  scheduler-service:
+    <<: *app-service
+    environment:
+      DEPLOYMENT_MODE: docker-compose-streaming
+      SERVICE_NAME: scheduler-service
+      SCHEDULER_ENABLED: "${SCHEDULER_ENABLED:-true}"
+      SCHEDULER_COMMAND: "${SCHEDULER_COMMAND:-npm run pipeline:full}"
+      SCHEDULED_PIPELINE_STREAMING_COMMAND: npm run pipeline:streaming:local
+      REDIS_URL: redis://redis:6379/0
+      RABBITMQ_URL: amqp://${RABBITMQ_DEFAULT_USER:-guest}:${RABBITMQ_DEFAULT_PASS:-guest}@rabbitmq:5672
+    command: ["npm", "run", "scheduler:start"]
+
+  streaming-bulk-publisher-service:
+    <<: *app-service
+    environment:
+      DEPLOYMENT_MODE: docker-compose-streaming
+      SERVICE_NAME: streaming-bulk-publisher-service
+      REDIS_URL: redis://redis:6379/0
+      RABBITMQ_URL: amqp://${RABBITMQ_DEFAULT_USER:-guest}:${RABBITMQ_DEFAULT_PASS:-guest}@rabbitmq:5672
+    command: ["npm", "run", "stream:bulk"]
+
+  streaming-detail-worker-service:
+    <<: *app-service
+    environment:
+      DEPLOYMENT_MODE: docker-compose-streaming
+      SERVICE_NAME: streaming-detail-worker-service
+      REDIS_URL: redis://redis:6379/0
+      RABBITMQ_URL: amqp://${RABBITMQ_DEFAULT_USER:-guest}:${RABBITMQ_DEFAULT_PASS:-guest}@rabbitmq:5672
+    command: ["npm", "run", "stream:worker:detail"]
+
+  streaming-contractor-result-worker-service:
+    <<: *app-service
+    environment:
+      DEPLOYMENT_MODE: docker-compose-streaming
+      SERVICE_NAME: streaming-contractor-result-worker-service
+      REDIS_URL: redis://redis:6379/0
+      RABBITMQ_URL: amqp://${RABBITMQ_DEFAULT_USER:-guest}:${RABBITMQ_DEFAULT_PASS:-guest}@rabbitmq:5672
+    command: ["npm", "run", "stream:worker:contractor-result"]
+
+  streaming-hoso-worker-service:
+    <<: *app-service
+    environment:
+      DEPLOYMENT_MODE: docker-compose-streaming
+      SERVICE_NAME: streaming-hoso-worker-service
+      REDIS_URL: redis://redis:6379/0
+      RABBITMQ_URL: amqp://${RABBITMQ_DEFAULT_USER:-guest}:${RABBITMQ_DEFAULT_PASS:-guest}@rabbitmq:5672
+    command: ["npm", "run", "stream:worker:hoso"]
+
+  streaming-hsmt-worker-service:
+    <<: *app-service
+    environment:
+      DEPLOYMENT_MODE: docker-compose-streaming
+      SERVICE_NAME: streaming-hsmt-worker-service
+      REDIS_URL: redis://redis:6379/0
+      RABBITMQ_URL: amqp://${RABBITMQ_DEFAULT_USER:-guest}:${RABBITMQ_DEFAULT_PASS:-guest}@rabbitmq:5672
+    command: ["npm", "run", "stream:worker:hsmt"]
+
+  hsmt-extract-service:
+    <<: *app-service
+    environment:
+      DEPLOYMENT_MODE: docker-compose-streaming
+      SERVICE_NAME: hsmt-extract-service
+      REDIS_URL: redis://redis:6379/0
+      RABBITMQ_URL: amqp://${RABBITMQ_DEFAULT_USER:-guest}:${RABBITMQ_DEFAULT_PASS:-guest}@rabbitmq:5672
+    command: ["npm", "run", "scan:gzip:hsmt:extract"]
+
+  hsmt-files-service:
+    <<: *app-service
+    environment:
+      DEPLOYMENT_MODE: docker-compose-streaming
+      SERVICE_NAME: hsmt-files-service
+      REDIS_URL: redis://redis:6379/0
+      RABBITMQ_URL: amqp://${RABBITMQ_DEFAULT_USER:-guest}:${RABBITMQ_DEFAULT_PASS:-guest}@rabbitmq:5672
+    command: ["npm", "run", "scan:gzip:hsmt:files"]
+
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    container_name: msc-rabbitmq
+    restart: unless-stopped
+    ports:
+      - "${RABBITMQ_HOST_PORT:-5672}:5672"
+      - "${RABBITMQ_MANAGEMENT_PORT:-15672}:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: "${RABBITMQ_DEFAULT_USER:-guest}"
+      RABBITMQ_DEFAULT_PASS: "${RABBITMQ_DEFAULT_PASS:-guest}"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    networks:
+      - msc-pipeline
+
+  redis:
+    image: redis:7-alpine
+    container_name: msc-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "${REDIS_HOST_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    volumes:
+      - redis-data:/data
+    networks:
+      - msc-pipeline
+
+networks:
+  msc-pipeline:
+    driver: bridge
+
+volumes:
+  rabbitmq-data:
+  redis-data:

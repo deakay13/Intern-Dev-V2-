@@ -1,10 +1,15 @@
 import fs from "fs/promises";
-import { createWriteStream } from "fs";
-import { once } from "events";
 import { join } from "path";
 import { fileURLToPath } from "url";
 import { DETAIL_ENDPOINT_URLS, OUTPUT_PATHS, SCAN_CONFIG } from "../config/appConfig.js";
-import { createJobLogFile, durationSummary } from "../logging/jobLogFile.js";
+import { FLOW_LOG_CONTEXTS } from "../logging/flowLogContext.js";
+import { fetchContractorResultGzipByGroups } from "./detailContractorResultFetcher.js";
+import {
+  createGzipChunkLogger,
+  createJobLogFile,
+  durationSummary,
+  writeJobResult
+} from "../logging/jobLogFile.js";
 import {
   getDetailApiGroup,
   getDetailApiGroupKey,
@@ -12,23 +17,27 @@ import {
   getEnabledDetailApiGroups,
   normalizeBidForm
 } from "./detailApiGroups.js";
+import { groupConcurrencyLimit } from "./groupConcurrencyPlanner.js";
 import {
+  assertGzipResponse,
+  buildEndpointWithRuntimeToken,
   decodeResponse,
   delay,
   getRecordKey,
   isRetryableStatus,
-  readJsonFile,
+  readRecordsFile,
   readOrCreateRuntimeToken,
   requestBuffer,
+  runWithAdaptiveConcurrency,
   runWithConcurrency,
   safeGroupFileName,
-  toGzipBuffer,
-  writeFileAtomic
+  writeFileAtomic,
+  createOrderedNdjsonWriter
 } from "./gzipSupport.js";
 
 const DETAIL_GZIP_DIR = OUTPUT_PATHS.detailGzipDir;
-const DETAIL_EXTRACT_DIR = OUTPUT_PATHS.detailExtractDir;
-const DETAIL_EXTRACT_MANIFEST_FILE = join(DETAIL_EXTRACT_DIR, "manifest.json");
+const DETAIL_RAW_DIR = OUTPUT_PATHS.detailRawDir;
+const DETAIL_RAW_MANIFEST_FILE = join(DETAIL_RAW_DIR, "manifest.json");
 const BY_BIDFORM_DIR = OUTPUT_PATHS.byBidFormDir;
 
 const REQUEST_TIMEOUT_MS = SCAN_CONFIG.requestTimeoutMs;
@@ -37,9 +46,15 @@ const DETAIL_FORCE_REFRESH = SCAN_CONFIG.detailForceRefresh;
 const DETAIL_REQUEST_DELAY_MS = Math.max(0, SCAN_CONFIG.detailRequestDelayMs);
 const DETAIL_GROUP_PARALLELISM = SCAN_CONFIG.detailGroupParallelism;
 const DETAIL_CONCURRENCY_PER_GROUP = SCAN_CONFIG.detailConcurrencyPerGroup;
+const DETAIL_REDISTRIBUTE_IDLE_GROUP_CONCURRENCY = SCAN_CONFIG.detailRedistributeIdleGroupConcurrency;
+const DETAIL_REDISTRIBUTE_TARGET_GROUP = "ttc-ldt";
 const DETAIL_MAX_ATTEMPTS = SCAN_CONFIG.detailMaxAttempts;
 const DETAIL_COOLDOWN_MS = SCAN_CONFIG.detailCooldownMs;
 const DETAIL_COOLDOWN_EVERY_FAILURES = SCAN_CONFIG.detailCooldownEveryFailures;
+const DETAIL_EXTRACT_RAW_ENABLED = SCAN_CONFIG.detailExtractRawEnabled;
+const ADAPTIVE_CONCURRENCY = SCAN_CONFIG.adaptiveConcurrency;
+const ADAPTIVE_STABLE_SUCCESSES = SCAN_CONFIG.adaptiveStableSuccesses;
+const ADAPTIVE_SHORT_COOLDOWN_MS = SCAN_CONFIG.adaptiveShortCooldownMs;
 const DETAIL_ENABLED_BID_FORMS = SCAN_CONFIG.detailEnabledBidForms
   .map(normalizeBidForm)
   .filter(Boolean);
@@ -50,25 +65,6 @@ function parseDetailJson(buffer, contentEncoding = "gzip") {
 
 async function readDetailJsonFromGzip(filePath) {
   return parseDetailJson(await fs.readFile(filePath), "gzip");
-}
-
-async function writeStreamChunk(stream, chunk) {
-  if (!stream.write(chunk)) {
-    await once(stream, "drain");
-  }
-}
-
-async function closeStream(stream) {
-  stream.end();
-  await once(stream, "finish");
-}
-
-export function buildEndpointWithRuntimeToken(baseUrl, token) {
-  const url = new URL(baseUrl);
-  if (url.searchParams.has("token")) {
-    url.searchParams.set("token", token ?? "");
-  }
-  return url.toString();
 }
 
 function buildDetailEndpoint(record, runtime) {
@@ -130,7 +126,8 @@ async function fetchDetailGzipOnce(runtime, record, index) {
         "content-type": "application/json",
         "content-length": Buffer.byteLength(body)
       },
-      timeoutMs: REQUEST_TIMEOUT_MS
+      timeoutMs: REQUEST_TIMEOUT_MS,
+      flowKey: "detail"
     },
     body
   );
@@ -145,16 +142,14 @@ async function fetchDetailGzipOnce(runtime, record, index) {
     throw new Error(`Detail ${record?.notifyNo ?? getRecordKey(record) ?? index} failed with status ${response.statusCode}.`);
   }
 
+  assertGzipResponse(response, `Detail ${record?.notifyNo ?? getRecordKey(record) ?? index}`);
   const decodedBuffer = response.decodedBuffer ?? decodeResponse(response.buffer, response.headers["content-encoding"]);
   const detailJson = JSON.parse(decodedBuffer.toString("utf-8"));
 
   const outputDir = detailGroupDir(record);
   await fs.mkdir(outputDir, { recursive: true });
   const filePath = join(outputDir, detailFileName(record, index));
-  await writeFileAtomic(
-    filePath,
-    toGzipBuffer(response.buffer, decodedBuffer, response.headers["content-encoding"])
-  );
+  await writeFileAtomic(filePath, response.buffer);
 
   return {
     bidForm: record?.bidForm ?? null,
@@ -181,11 +176,24 @@ function errorSummary(error) {
 }
 
 function isLikelyHtmlBlock(error) {
-  return error instanceof SyntaxError && error.message.includes("Unexpected token '<'");
+  return (error instanceof SyntaxError && error.message.includes("Unexpected token '<'")) ||
+    (error.code === "ENON_GZIP_RESPONSE" && String(error.responsePreview ?? "").trimStart().startsWith("<"));
 }
 
 function isCooldownSignal(error) {
-  return isLikelyHtmlBlock(error) || ["ECONNRESET", "ETIMEDOUT", "ECONNREFUSED"].includes(error.code);
+  return isLikelyHtmlBlock(error) ||
+    error.code === "ENON_GZIP_RESPONSE" ||
+    error.statusCode === 429 ||
+    ["ECONNRESET", "ETIMEDOUT", "ECONNREFUSED"].includes(error.code);
+}
+
+function nextCooldownMs(state, maxCooldownMs) {
+  const shortCooldownMs = Math.min(maxCooldownMs, ADAPTIVE_SHORT_COOLDOWN_MS);
+  if (!state.cooldownLevel) {
+    state.cooldownLevel = 1;
+    return shortCooldownMs;
+  }
+  return maxCooldownMs;
 }
 
 function failureResult(record, index, error, attempt) {
@@ -210,37 +218,54 @@ async function applyCooldownIfNeeded(error, state, record, index, logger) {
     return false;
   }
 
+  const cooldownMs = nextCooldownMs(state, DETAIL_COOLDOWN_MS);
   await logger?.warn("detail group cooldown", {
     group: state.groupLabel,
     record: detailRecordLabel(record, index),
-    cooldownMs: DETAIL_COOLDOWN_MS,
+    cooldownMs,
     consecutiveSignals: state.consecutiveCooldownSignals,
     reason: isLikelyHtmlBlock(error) ? "html-block" : "network",
     error: errorSummary(error)
   });
   console.warn(
-    `Group ${state.groupLabel} cooling down for ${Math.round(DETAIL_COOLDOWN_MS / 1000)}s after ${state.consecutiveCooldownSignals} block/network signals...`
+    `Group ${state.groupLabel} cooling down for ${Math.round(cooldownMs / 1000)}s after ${state.consecutiveCooldownSignals} block/network signals...`
   );
   state.consecutiveCooldownSignals = 0;
-  await delay(DETAIL_COOLDOWN_MS);
+  await delay(cooldownMs);
   return true;
 }
 
-async function fetchDetailGzipWithResume(runtime, record, index, {
+export async function fetchDetailGzipWithResume(runtime, record, index, {
   forceRefresh = false,
   logger = null,
-  groupState = null
+  groupState = null,
+  includeDetailJson = true
 } = {}) {
   const filePath = join(detailGroupDir(record), detailFileName(record, index));
+  if (!forceRefresh && !includeDetailJson) {
+    try {
+      await fs.access(filePath);
+      return {
+        bidForm: record?.bidForm ?? null,
+        recordKey: getRecordKey(record),
+        notifyNo: record?.notifyNo ?? null,
+        filePath,
+        skipped: true,
+        detailJson: undefined
+      };
+    } catch {
+      // File is missing; fetch it below.
+    }
+  }
+
   if (!forceRefresh && await isValidDetailGzip(filePath)) {
-    const detailJson = await readDetailJsonFromGzip(filePath);
     return {
       bidForm: record?.bidForm ?? null,
       recordKey: getRecordKey(record),
       notifyNo: record?.notifyNo ?? null,
       filePath,
       skipped: true,
-      detailJson
+      detailJson: includeDetailJson ? await readDetailJsonFromGzip(filePath) : undefined
     };
   }
 
@@ -250,6 +275,7 @@ async function fetchDetailGzipWithResume(runtime, record, index, {
       const result = await fetchDetailGzipOnce(runtime, record, index);
       if (groupState) {
         groupState.consecutiveCooldownSignals = 0;
+        groupState.cooldownLevel = 0;
       }
       return result;
     } catch (error) {
@@ -291,12 +317,27 @@ async function fetchDetailGzipWithResume(runtime, record, index, {
   }
 }
 
-export { getDetailEndpointKey };
+export { buildEndpointWithRuntimeToken, getDetailEndpointKey };
+
+export async function fetchDetailTask(runtime, record, {
+  index = 0,
+  forceRefresh = DETAIL_FORCE_REFRESH,
+  logger = null,
+  groupState = null,
+  includeDetailJson = false
+} = {}) {
+  return fetchDetailGzipWithResume(runtime, record, index, {
+    forceRefresh,
+    logger,
+    groupState,
+    includeDetailJson
+  });
+}
 
 async function readDetailApiGroupRecords(group) {
   const filePath = join(BY_BIDFORM_DIR, group.fileName);
   try {
-    const records = await readJsonFile(filePath);
+    const records = await readRecordsFile(filePath);
     if (!Array.isArray(records)) {
       throw new Error(`${filePath} must contain an array.`);
     }
@@ -310,7 +351,7 @@ async function readDetailApiGroupRecords(group) {
   }
 }
 
-async function readEnabledDetailApiGroups() {
+export async function readEnabledDetailApiGroups() {
   const groups = getEnabledDetailApiGroups(DETAIL_ENABLED_BID_FORMS);
   const groupsWithRecords = [];
 
@@ -323,6 +364,37 @@ async function readEnabledDetailApiGroups() {
   }
 
   return groupsWithRecords;
+}
+
+async function filterMissingDetailGzipRecords(group) {
+  if (DETAIL_EXTRACT_RAW_ENABLED || DETAIL_FORCE_REFRESH) {
+    return group;
+  }
+
+  const missingRecords = [];
+  for (const [index, record] of group.records.entries()) {
+    const filePath = join(detailGroupDir(record), detailFileName(record, index));
+    try {
+      await fs.access(filePath);
+    } catch {
+      missingRecords.push(record);
+    }
+  }
+
+  return {
+    ...group,
+    originalRecordCount: group.records.length,
+    skippedExistingGzip: group.records.length - missingRecords.length,
+    records: missingRecords
+  };
+}
+
+async function prepareDetailGroupsForRun(groups) {
+  const preparedGroups = [];
+  for (const group of groups) {
+    preparedGroups.push(await filterMissingDetailGzipRecords(group));
+  }
+  return preparedGroups.filter((group) => group.records.length > 0 || DETAIL_EXTRACT_RAW_ENABLED);
 }
 
 function summarizeDetailResults(results) {
@@ -381,97 +453,90 @@ function summarizeDetailGroups(groups) {
   }));
 }
 
-function jsonArrayItemChunk(row, hasRows) {
-  return `${hasRows ? ",\n" : "\n"}${JSON.stringify(row, null, 2)}`;
+export function detailGroupConcurrencyLimit({
+  groupLabel,
+  baseConcurrency,
+  totalConcurrency,
+  finishedGroupCount,
+  redistributionEnabled,
+  targetGroupLabel = DETAIL_REDISTRIBUTE_TARGET_GROUP
+}) {
+  return groupConcurrencyLimit({
+    groupLabel,
+    baseConcurrency,
+    totalConcurrency,
+    finishedGroupCount,
+    redistributionEnabled,
+    targetGroupLabel
+  });
 }
 
 async function createDetailExtractWriter(group) {
-  await fs.mkdir(DETAIL_EXTRACT_DIR, { recursive: true });
-  const outputFile = join(DETAIL_EXTRACT_DIR, group.fileName);
-  const tempFile = `${outputFile}.tmp`;
-  const stream = createWriteStream(tempFile, { encoding: "utf-8" });
-  const state = {
-    outputFile,
-    tempFile,
-    stream,
-    hasRows: false,
-    nextIndex: 0,
-    pending: new Map(),
-    writeChain: Promise.resolve(),
-    extracted: 0
-  };
-
-  await writeStreamChunk(stream, "[");
-
-  async function flushPendingRows() {
-    while (state.pending.has(state.nextIndex)) {
-      const row = state.pending.get(state.nextIndex);
-      state.pending.delete(state.nextIndex);
-      await writeStreamChunk(state.stream, jsonArrayItemChunk(row, state.hasRows));
-      state.hasRows = true;
-      state.nextIndex += 1;
-      state.extracted += 1;
-    }
-  }
+  await fs.mkdir(DETAIL_RAW_DIR, { recursive: true });
+  const outputFile = join(DETAIL_RAW_DIR, group.fileName);
+  const writer = await createOrderedNdjsonWriter(outputFile);
 
   return {
     outputFile,
-    tempFile,
+    tempFile: `${outputFile}.tmp`,
     append(index, row) {
-      if (row === undefined) {
-        return state.writeChain;
-      }
-      state.pending.set(index, row);
-      state.writeChain = state.writeChain.then(flushPendingRows);
-      return state.writeChain;
+      return writer.append(index, row);
     },
     async finish() {
-      await state.writeChain;
-      if (state.pending.size > 0) {
-        throw new Error(`Cannot finish ${group.label}: ${state.pending.size} extracted rows are out of order.`);
-      }
-      await writeStreamChunk(stream, state.hasRows ? "\n]\n" : "]\n");
-      await closeStream(stream);
-      await fs.rename(tempFile, outputFile);
-      return {
-        outputFile,
-        extracted: state.extracted
-      };
+      return writer.finish(group.label);
     },
     async abort() {
-      stream.destroy();
-      await fs.rm(tempFile, { force: true });
+      await writer.abort();
     }
   };
 }
 
 async function fetchDetailGroup(runtime, group, logger) {
   const groupStartedAt = new Date();
-  const extractWriter = await createDetailExtractWriter(group);
+  const extractWriter = DETAIL_EXTRACT_RAW_ENABLED ? await createDetailExtractWriter(group) : null;
+  const gzipChunkLogger = createGzipChunkLogger(logger, {
+    flow: `detail-${group.label}`,
+    chunkSize: 25
+  });
   const groupState = {
     groupLabel: group.label,
-    consecutiveCooldownSignals: 0
+    consecutiveCooldownSignals: 0,
+    cooldownLevel: 0
   };
+  const runConcurrent = ADAPTIVE_CONCURRENCY ? runWithAdaptiveConcurrency : runWithConcurrency;
   console.log(
-    `Fetching group ${group.label}: records=${group.records.length}, concurrency=${DETAIL_CONCURRENCY_PER_GROUP}, requestDelayMs=${DETAIL_REQUEST_DELAY_MS}`
+    `Fetching group ${group.label}: records=${group.records.length}, concurrency=${DETAIL_CONCURRENCY_PER_GROUP}, requestDelayMs=${DETAIL_REQUEST_DELAY_MS}, adaptive=${ADAPTIVE_CONCURRENCY}`
   );
   await logger.info("detail group started", {
     group: group.label,
     records: group.records.length,
     concurrency: DETAIL_CONCURRENCY_PER_GROUP,
-    requestDelayMs: DETAIL_REQUEST_DELAY_MS
+    requestDelayMs: DETAIL_REQUEST_DELAY_MS,
+    adaptiveConcurrency: ADAPTIVE_CONCURRENCY
   });
 
   let results;
   try {
-    results = await runWithConcurrency(group.records, DETAIL_CONCURRENCY_PER_GROUP, async (record, index) => {
+    results = await runConcurrent(group.records, DETAIL_CONCURRENCY_PER_GROUP, async (record, index) => {
       const result = await fetchDetailGzipWithResume(runtime, record, index, {
         forceRefresh: DETAIL_FORCE_REFRESH,
         logger,
-        groupState
+        groupState,
+        includeDetailJson: Boolean(extractWriter)
       });
-      if (!result.failed) {
+      if (!result.failed && extractWriter) {
         await extractWriter.append(index, result.detailJson);
+      }
+      if (!result.failed && !result.skipped) {
+        await gzipChunkLogger.add({
+          id: result.notifyNo ?? result.recordKey ?? index,
+          recordKey: result.recordKey,
+          notifyNo: result.notifyNo,
+          filePath: result.filePath,
+          bytes: result.bytes,
+          source: "detail",
+          group: group.label
+        });
       }
       if ((index + 1) % 25 === 0 || index + 1 === group.records.length) {
         console.log(`Fetched group ${group.label} ${index + 1}/${group.records.length}`);
@@ -479,20 +544,31 @@ async function fetchDetailGroup(runtime, group, logger) {
       delete result.detailJson;
       return result;
     }, {
-      minTime: DETAIL_REQUEST_DELAY_MS
+      minTime: DETAIL_REQUEST_DELAY_MS,
+      initialConcurrency: Math.max(1, DETAIL_CONCURRENCY_PER_GROUP - 1),
+      stableSuccesses: ADAPTIVE_STABLE_SUCCESSES,
+      shortCooldownMs: ADAPTIVE_SHORT_COOLDOWN_MS,
+      isFailureResult: (result) => Boolean(result?.failed),
+      onAdjustment: (event) => {
+        console.log(`Adaptive detail ${group.label}: ${event.type} concurrency ${event.previousConcurrency}->${event.concurrency}`);
+      }
     });
   } catch (error) {
-    await extractWriter.abort();
+    await gzipChunkLogger.flush("detail-group-failed");
+    await extractWriter?.abort();
     throw error;
   }
+  await gzipChunkLogger.flush("detail-group-complete");
   const speed = durationSummary(groupStartedAt);
   const counters = summarizeGroupCounters(results);
   const failures = collectFailures(results);
   let extractSummary = null;
-  if (failures.length === 0) {
+  if (!extractWriter) {
+    extractSummary = { enabled: false };
+  } else if (failures.length === 0) {
     extractSummary = await extractWriter.finish();
   } else {
-    await extractWriter.abort();
+    await extractWriter?.abort();
   }
   await logger.info("detail group finished", {
     group: group.label,
@@ -518,18 +594,283 @@ async function fetchDetailGroup(runtime, group, logger) {
   };
 }
 
-export async function fetchDetailGzipByBidForm() {
-  const logger = await createJobLogFile("detail-gzip");
-  const jobStartedAt = logger.startedAt;
-  const runtime = await readOrCreateRuntimeToken();
-  const groups = await readEnabledDetailApiGroups();
-  const totalRecords = groups.reduce((sum, group) => sum + group.records.length, 0);
-  await fs.mkdir(DETAIL_GZIP_DIR, { recursive: true });
-  await fs.rm(DETAIL_EXTRACT_DIR, { recursive: true, force: true });
-  await fs.mkdir(DETAIL_EXTRACT_DIR, { recursive: true });
+async function createDetailGroupRuntimeContext(group, logger) {
+  const extractWriter = DETAIL_EXTRACT_RAW_ENABLED ? await createDetailExtractWriter(group) : null;
+  const gzipChunkLogger = createGzipChunkLogger(logger, {
+    flow: `detail-${group.label}`,
+    chunkSize: 25
+  });
+
+  return {
+    group,
+    logger,
+    extractWriter,
+    gzipChunkLogger,
+    groupStartedAt: new Date(),
+    groupState: {
+      groupLabel: group.label,
+      consecutiveCooldownSignals: 0,
+      cooldownLevel: 0
+    },
+    results: new Array(group.records.length),
+    nextIndex: 0,
+    active: 0,
+    launched: 0,
+    lastLaunchAt: 0
+  };
+}
+
+function isDetailGroupComplete(context) {
+  return context.nextIndex >= context.group.records.length && context.active === 0;
+}
+
+function hasPendingDetailRecords(context) {
+  return context.nextIndex < context.group.records.length;
+}
+
+function summarizeFinishedDetailGroups(contexts) {
+  return contexts.filter(isDetailGroupComplete).length;
+}
+
+function detailContextLimit(context, totalConcurrency, finishedGroupCount) {
+  return detailGroupConcurrencyLimit({
+    groupLabel: context.group.label,
+    baseConcurrency: DETAIL_CONCURRENCY_PER_GROUP,
+    totalConcurrency,
+    finishedGroupCount,
+    redistributionEnabled: DETAIL_REDISTRIBUTE_IDLE_GROUP_CONCURRENCY
+  });
+}
+
+function selectLaunchableDetailContext(contexts, totalConcurrency) {
+  const finishedGroupCount = summarizeFinishedDetailGroups(contexts);
+  const now = Date.now();
+  let shortestWaitMs = null;
+
+  for (const context of contexts) {
+    if (!hasPendingDetailRecords(context)) {
+      continue;
+    }
+    const limit = detailContextLimit(context, totalConcurrency, finishedGroupCount);
+    if (context.active >= limit) {
+      continue;
+    }
+
+    const waitMs = Math.max(0, DETAIL_REQUEST_DELAY_MS - (now - context.lastLaunchAt));
+    if (waitMs === 0) {
+      return { context, waitMs: 0 };
+    }
+    shortestWaitMs = shortestWaitMs === null ? waitMs : Math.min(shortestWaitMs, waitMs);
+  }
+
+  return { context: null, waitMs: shortestWaitMs };
+}
+
+async function finishDetailGroupRuntimeContext(context) {
+  await context.gzipChunkLogger.flush("detail-group-complete");
+  const speed = durationSummary(context.groupStartedAt);
+  const counters = summarizeGroupCounters(context.results);
+  const failures = collectFailures(context.results);
+  let extractSummary = null;
+
+  if (!context.extractWriter) {
+    extractSummary = { enabled: false };
+  } else if (failures.length === 0) {
+    extractSummary = await context.extractWriter.finish();
+  } else {
+    await context.extractWriter?.abort();
+  }
+
+  await context.logger.info("detail group finished", {
+    group: context.group.label,
+    ...speed,
+    ...counters,
+    extract: extractSummary,
+    recordsPerSecond: speed.durationSeconds > 0 ? Number((counters.rows / speed.durationSeconds).toFixed(3)) : null,
+    fetchedPerSecond: speed.durationSeconds > 0 ? Number((counters.fetched / speed.durationSeconds).toFixed(3)) : null,
+    failures
+  });
+
+  return {
+    groupKey: context.group.groupKey,
+    label: context.group.label,
+    fileName: context.group.fileName,
+    endpointKey: context.group.endpointKey,
+    recordsRead: context.group.records.length,
+    speed,
+    counters,
+    extract: extractSummary,
+    failures,
+    byBidForm: summarizeDetailResults(context.results)
+  };
+}
+
+async function runDetailGroupsWithRedistributedConcurrency(runtime, groups, logger) {
+  const totalConcurrency = Math.max(
+    1,
+    Math.min(DETAIL_GROUP_PARALLELISM, groups.length || 1) * DETAIL_CONCURRENCY_PER_GROUP
+  );
+  const contexts = [];
+
+  for (const group of groups) {
+    const context = await createDetailGroupRuntimeContext(group, logger);
+    contexts.push(context);
+    await logger.info("detail group started", {
+      group: group.label,
+      records: group.records.length,
+      baseConcurrency: DETAIL_CONCURRENCY_PER_GROUP,
+      maxTransferConcurrency: detailGroupConcurrencyLimit({
+        groupLabel: group.label,
+        baseConcurrency: DETAIL_CONCURRENCY_PER_GROUP,
+        totalConcurrency,
+        finishedGroupCount: Math.max(0, groups.length - 1),
+        redistributionEnabled: DETAIL_REDISTRIBUTE_IDLE_GROUP_CONCURRENCY
+      }),
+      totalConcurrency,
+      requestDelayMs: DETAIL_REQUEST_DELAY_MS,
+      adaptiveConcurrency: false,
+      redistributeIdleGroupConcurrency: DETAIL_REDISTRIBUTE_IDLE_GROUP_CONCURRENCY,
+      redistributeTargetGroup: DETAIL_REDISTRIBUTE_TARGET_GROUP
+    });
+  }
 
   console.log(
-    `Fetching detail gzip for ${totalRecords} records from ${groups.length} detail API files, groupParallelism=${DETAIL_GROUP_PARALLELISM}, concurrencyPerGroup=${DETAIL_CONCURRENCY_PER_GROUP}, forceRefresh=${DETAIL_FORCE_REFRESH}, requestDelayMs=${DETAIL_REQUEST_DELAY_MS}...`
+    `Fetching detail groups with shared pool: groups=${groups.length}, totalConcurrency=${totalConcurrency}, basePerGroup=${DETAIL_CONCURRENCY_PER_GROUP}, redistributeTarget=${DETAIL_REDISTRIBUTE_TARGET_GROUP}`
+  );
+
+  let active = 0;
+  let finished = 0;
+  const totalRecords = contexts.reduce((sum, context) => sum + context.group.records.length, 0);
+
+  if (totalRecords === 0) {
+    return Promise.all(contexts.map(finishDetailGroupRuntimeContext));
+  }
+
+  return new Promise((resolve, reject) => {
+    let rejected = false;
+    let timer = null;
+
+    function clearLaunchTimer() {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    }
+
+    function rejectOnce(error) {
+      if (rejected) {
+        return;
+      }
+      rejected = true;
+      clearLaunchTimer();
+      Promise.all(contexts.map(async (context) => {
+        await context.gzipChunkLogger.flush("detail-group-failed");
+        await context.extractWriter?.abort();
+      }))
+        .catch(() => undefined)
+        .finally(() => reject(error));
+    }
+
+    function schedule() {
+      if (rejected) {
+        return;
+      }
+      if (finished === totalRecords) {
+        Promise.all(contexts.map(finishDetailGroupRuntimeContext)).then(resolve, rejectOnce);
+        return;
+      }
+      if (timer) {
+        return;
+      }
+
+      while (active < totalConcurrency) {
+        const selected = selectLaunchableDetailContext(contexts, totalConcurrency);
+        if (!selected.context) {
+          if (selected.waitMs !== null && selected.waitMs > 0) {
+            timer = setTimeout(() => {
+              timer = null;
+              schedule();
+            }, selected.waitMs);
+          }
+          return;
+        }
+        launch(selected.context);
+      }
+    }
+
+    function launch(context) {
+      const index = context.nextIndex;
+      const record = context.group.records[index];
+      context.nextIndex += 1;
+      context.active += 1;
+      context.launched += 1;
+      context.lastLaunchAt = Date.now();
+      active += 1;
+
+      Promise.resolve(fetchDetailGzipWithResume(runtime, record, index, {
+        forceRefresh: DETAIL_FORCE_REFRESH,
+        logger,
+        groupState: context.groupState,
+        includeDetailJson: Boolean(context.extractWriter)
+      }))
+        .then(async (result) => {
+          if (!result.failed && context.extractWriter) {
+            await context.extractWriter.append(index, result.detailJson);
+          }
+          if (!result.failed && !result.skipped) {
+            await context.gzipChunkLogger.add({
+              id: result.notifyNo ?? result.recordKey ?? index,
+              recordKey: result.recordKey,
+              notifyNo: result.notifyNo,
+              filePath: result.filePath,
+              bytes: result.bytes,
+              source: "detail",
+              group: context.group.label
+            });
+          }
+          if ((index + 1) % 25 === 0 || index + 1 === context.group.records.length) {
+            console.log(`Fetched group ${context.group.label} ${index + 1}/${context.group.records.length}`);
+          }
+          delete result.detailJson;
+          context.results[index] = result;
+        })
+        .then(() => {
+          context.active -= 1;
+          active -= 1;
+          finished += 1;
+          schedule();
+        })
+        .catch((error) => {
+          context.active -= 1;
+          active -= 1;
+          rejectOnce(error);
+        });
+    }
+
+    schedule();
+  });
+}
+
+export async function fetchDetailGzipByBidForm({
+  includeContractorResult = DETAIL_EXTRACT_RAW_ENABLED,
+  logContext = FLOW_LOG_CONTEXTS.detailGzip,
+  logFilePrefix = "detail-gzip"
+} = {}) {
+  const logger = await createJobLogFile(logFilePrefix, logContext);
+  const jobStartedAt = logger.startedAt;
+  try {
+  const runtime = await readOrCreateRuntimeToken();
+  const sourceGroups = await readEnabledDetailApiGroups();
+  const groups = await prepareDetailGroupsForRun(sourceGroups);
+  const totalRecords = groups.reduce((sum, group) => sum + group.records.length, 0);
+  await fs.mkdir(DETAIL_GZIP_DIR, { recursive: true });
+  if (DETAIL_EXTRACT_RAW_ENABLED) {
+    await fs.rm(DETAIL_RAW_DIR, { recursive: true, force: true });
+    await fs.mkdir(DETAIL_RAW_DIR, { recursive: true });
+  }
+
+  console.log(
+    `Fetching detail gzip for ${totalRecords} records from ${groups.length} detail API files, groupParallelism=${DETAIL_GROUP_PARALLELISM}, concurrencyPerGroup=${DETAIL_CONCURRENCY_PER_GROUP}, redistributeIdle=${DETAIL_REDISTRIBUTE_IDLE_GROUP_CONCURRENCY}, forceRefresh=${DETAIL_FORCE_REFRESH}, requestDelayMs=${DETAIL_REQUEST_DELAY_MS}...`
   );
   await logger.info("detail job started", {
     totalRecords,
@@ -537,21 +878,30 @@ export async function fetchDetailGzipByBidForm() {
     config: {
       groupParallelism: DETAIL_GROUP_PARALLELISM,
       concurrencyPerGroup: DETAIL_CONCURRENCY_PER_GROUP,
+      redistributeIdleGroupConcurrency: DETAIL_REDISTRIBUTE_IDLE_GROUP_CONCURRENCY,
+      redistributeTargetGroup: DETAIL_REDISTRIBUTE_TARGET_GROUP,
       forceRefresh: DETAIL_FORCE_REFRESH,
       requestDelayMs: DETAIL_REQUEST_DELAY_MS,
       requestTimeoutMs: REQUEST_TIMEOUT_MS,
       retryDelayMs: RETRY_DELAY_MS,
       maxAttempts: DETAIL_MAX_ATTEMPTS,
       cooldownMs: DETAIL_COOLDOWN_MS,
-      cooldownEveryFailures: DETAIL_COOLDOWN_EVERY_FAILURES
+      cooldownEveryFailures: DETAIL_COOLDOWN_EVERY_FAILURES,
+      extractRawEnabled: DETAIL_EXTRACT_RAW_ENABLED,
+      includeContractorResult
     }
   });
 
-  const groupResults = await runWithConcurrency(
-    groups,
-    Math.min(DETAIL_GROUP_PARALLELISM, groups.length),
-    (group) => fetchDetailGroup(runtime, group, logger)
-  );
+  const groupResults = DETAIL_REDISTRIBUTE_IDLE_GROUP_CONCURRENCY
+    ? await runDetailGroupsWithRedistributedConcurrency(runtime, groups, logger)
+    : await runWithConcurrency(
+      groups,
+      Math.min(DETAIL_GROUP_PARALLELISM, groups.length),
+      (group) => fetchDetailGroup(runtime, group, logger)
+    );
+  const contractorResult = includeContractorResult
+    ? await fetchContractorResultGzipByGroups(runtime, sourceGroups, logger)
+    : { enabled: false, reason: "detail-only-service" };
   const jobSpeed = durationSummary(jobStartedAt);
   const totals = groupResults.reduce(
     (summary, groupResult) => {
@@ -571,9 +921,9 @@ export async function fetchDetailGzipByBidForm() {
   });
   const manifest = {
     generatedAt: jobSpeed.finishedAt,
-    mode: "download-and-stream-extract",
+    mode: "download-and-raw-extract",
     inputDir: DETAIL_GZIP_DIR,
-    outputDir: DETAIL_EXTRACT_DIR,
+    outputDir: DETAIL_RAW_DIR,
     totals: {
       groups: groupResults.length,
       records: totals.rows,
@@ -589,9 +939,9 @@ export async function fetchDetailGzipByBidForm() {
       speed: groupResult.speed
     }))
   };
-  await fs.writeFile(DETAIL_EXTRACT_MANIFEST_FILE, `${JSON.stringify(manifest, null, 2)}\n`, "utf-8");
+  await fs.writeFile(DETAIL_RAW_MANIFEST_FILE, `${JSON.stringify(manifest, null, 2)}\n`, "utf-8");
 
-  return {
+  const summary = {
     logFile: logger.filePath,
     inputDir: BY_BIDFORM_DIR,
     inputFiles: groups.map((group) => group.fileName),
@@ -600,16 +950,33 @@ export async function fetchDetailGzipByBidForm() {
     detailRecords: totalRecords,
     groupParallelism: DETAIL_GROUP_PARALLELISM,
     concurrencyPerGroup: DETAIL_CONCURRENCY_PER_GROUP,
+    redistributeIdleGroupConcurrency: DETAIL_REDISTRIBUTE_IDLE_GROUP_CONCURRENCY,
+    redistributeTargetGroup: DETAIL_REDISTRIBUTE_TARGET_GROUP,
     forceRefresh: DETAIL_FORCE_REFRESH,
     requestDelayMs: DETAIL_REQUEST_DELAY_MS,
     detailGzipDir: DETAIL_GZIP_DIR,
-    detailExtractDir: DETAIL_EXTRACT_DIR,
-    manifestFile: DETAIL_EXTRACT_MANIFEST_FILE,
+    detailRawDir: DETAIL_RAW_DIR,
+    manifestFile: DETAIL_RAW_MANIFEST_FILE,
+    contractorResult,
     speed: jobSpeed,
     totals,
     groups: summarizeDetailGroups(groups),
     groupResults
   };
+  await writeJobResult(logger, "success", summary);
+  return summary;
+  } catch (error) {
+    const speed = durationSummary(jobStartedAt);
+    await logger.error("detail job failed", {
+      ...speed,
+      error: errorSummary(error)
+    });
+    await writeJobResult(logger, "failed", {
+      ...speed,
+      error: errorSummary(error)
+    });
+    throw error;
+  }
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

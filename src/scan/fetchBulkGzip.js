@@ -1,25 +1,35 @@
 import fs from "fs/promises";
+import { createHash } from "crypto";
 import { join } from "path";
 import { fileURLToPath } from "url";
 import { OUTPUT_PATHS, SCAN_CONFIG } from "../config/appConfig.js";
-import { createJobLogFile, durationSummary } from "../logging/jobLogFile.js";
-import { getDetailApiGroup, getDetailApiGroupKey } from "./detailApiGroups.js";
+import { FLOW_LOG_CONTEXTS } from "../logging/flowLogContext.js";
 import {
+  createGzipChunkLogger,
+  createJobLogFile,
+  durationSummary,
+  errorSummary,
+  writeJobResult
+} from "../logging/jobLogFile.js";
+import { getDetailApiGroup, getDetailApiGroupKey } from "./detailApiGroups.js";
+import { createContractPoSourceFromFilteredRows } from "./contractPoSource.js";
+import {
+  assertGzipResponse,
   decodeResponse,
   delay,
   getRecordKey,
   isRetryableStatus,
-  readJsonFile,
+  readRecordsFile,
   readOrCreateRuntimeToken,
   requestBuffer,
   runWithConcurrency,
   safeGroupFileName,
-  toGzipBuffer,
   writeFileAtomic,
-  writeJson
+  writeNdjson
 } from "./gzipSupport.js";
 
 const GZIP_DIR = OUTPUT_PATHS.gzipDir;
+const RAW_DIR = OUTPUT_PATHS.smartSearchRawDir;
 const BY_BIDFORM_DIR = OUTPUT_PATHS.byBidFormDir;
 const FILTERED_OUTPUT_FILE = OUTPUT_PATHS.filteredOutputFile;
 
@@ -32,6 +42,124 @@ const RETRY_DELAY_MS = SCAN_CONFIG.retryDelayMs;
 const FORCE_REFRESH = SCAN_CONFIG.forceRefresh;
 const MERGE_MODE = SCAN_CONFIG.mergeMode;
 const EARLY_EXIT_ON_EXISTING = SCAN_CONFIG.earlyExitOnExisting;
+
+const DETAIL_INPUT_FIELDS = [
+  "id",
+  "notifyId",
+  "notifyNo",
+  "bidForm",
+  "status",
+  "statusForNotify"
+];
+
+const SOURCE_UPDATE_TIME_FIELDS = [
+  "publicDateKqlcnt",
+  "publicDateKqmt",
+  "decisionDate",
+  "publicDate",
+  "originalPublicDate"
+];
+
+const SOURCE_CHANGE_HASH_EXCLUDED_FIELDS = new Set([
+  "sourceUpdatedAt",
+  "sourceChangeVersion",
+  "sourceChangeHash"
+]);
+
+export const SMART_SEARCH_FALLBACK_FIELDS = [
+  "approvalStatus",
+  "bidCloseDate",
+  "bidEstimatePrice",
+  "bidEstimatePriceUnit",
+  "bidFinalPrice",
+  "bidGuaranteeForm",
+  "bidGuaranteeValue",
+  "bidMode",
+  "bidName",
+  "bidNo",
+  "bidOpenDate",
+  "bidPrice",
+  "bidPriceUnit",
+  "bidRealityOpenDate",
+  "bidValidityPeriod",
+  "bidValidityPeriodUnit",
+  "bidWinningPrice",
+  "bidField",
+  "bidId",
+  "bidoBidStatusDTO",
+  "capitalDetail",
+  "chapterCode",
+  "contractPeriod",
+  "contractPeriodUnit",
+  "contractType",
+  "contractorCode",
+  "contractorName",
+  "cperiod",
+  "cperiodUnit",
+  "ctype",
+  "decisionAgency",
+  "decisionDate",
+  "decisionFileId",
+  "decisionFileName",
+  "decisionNo",
+  "formCode",
+  "formValue",
+  "guaranteeForm",
+  "guaranteeValue",
+  "investTotal",
+  "investTotalUnit",
+  "investField",
+  "investorCode",
+  "investorName",
+  "isDomestic",
+  "isInternet",
+  "isMultiLot",
+  "isPass",
+  "locations",
+  "lotEstimatePrice",
+  "lotName",
+  "lotNo",
+  "notifyNoStand",
+  "notifyVersion",
+  "numBidderJoin",
+  "numBidderTech",
+  "numClarifyReq",
+  "numPetition",
+  "numPetitionHsmt",
+  "numPetitionKqlcnt",
+  "numPetitionLcnt",
+  "originalPublicDate",
+  "planName",
+  "planNo",
+  "planType",
+  "pName",
+  "priceInit",
+  "priceStep",
+  "processApply",
+  "procuringEntityCode",
+  "procuringEntityName",
+  "projectName",
+  "publicDate",
+  "publicDateKqlcnt",
+  "publicDateKqmt",
+  "reofferCloseDate",
+  "reofferDate",
+  "reofferOpenDate",
+  "reofferPrice",
+  "reofferPriceFinal",
+  "reofferTimes",
+  "times",
+  "totalPrice",
+  "type",
+  "unitPrice",
+  "winningCode",
+  "winningContractorName",
+  "winningPrice",
+  "workType",
+  "stepCode",
+  "techReqId",
+  "inputResultId"
+];
 
 const BASE_PAYLOAD = {
   pageSize: PAGE_SIZE,
@@ -69,7 +197,7 @@ const BASE_PAYLOAD = {
   ]
 };
 
-function buildPayload(pageNumber) {
+export function buildPayload(pageNumber) {
   return [
     {
       ...BASE_PAYLOAD,
@@ -83,6 +211,20 @@ function pageFileName(pageNumber) {
   return `page-${String(pageNumber).padStart(4, "0")}.gz`;
 }
 
+function rawPageFileName(pageNumber) {
+  return `page-${String(pageNumber).padStart(4, "0")}.ndjson`;
+}
+
+async function ensurePageOutputDirs() {
+  await fs.mkdir(GZIP_DIR, { recursive: true });
+  await fs.mkdir(RAW_DIR, { recursive: true });
+}
+
+async function writeRawPageJson(pageNumber, json) {
+  await fs.mkdir(RAW_DIR, { recursive: true });
+  await writeNdjson(join(RAW_DIR, rawPageFileName(pageNumber)), [json]);
+}
+
 async function readPageJsonFromGzip(filePath) {
   const buffer = await fs.readFile(filePath);
   const decodedText = decodeResponse(buffer, "gzip").toString("utf-8");
@@ -94,15 +236,78 @@ function readFilteredRecordsFromPageJson(json) {
   return content.map(pickSearchFields);
 }
 
-function pickSearchFields(record) {
-  return {
-    id: record?.id ?? null,
-    notifyId: record?.notifyId ?? null,
-    notifyNo: record?.notifyNo ?? null,
-    bidForm: record?.bidForm ?? null,
-    status: record?.status ?? null,
-    statusForNotify: record?.statusForNotify ?? null
+function parseDateMs(value) {
+  if (!value) {
+    return null;
+  }
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function stableJsonValue(value) {
+  if (Array.isArray(value)) {
+    return value.map(stableJsonValue);
+  }
+
+  if (!value || typeof value !== "object") {
+    return value;
+  }
+
+  return Object.keys(value)
+    .sort()
+    .reduce((stable, key) => {
+      if (!SOURCE_CHANGE_HASH_EXCLUDED_FIELDS.has(key)) {
+        stable[key] = stableJsonValue(value[key]);
+      }
+      return stable;
+    }, {});
+}
+
+export function resolveSmartSearchUpdatedAt(record) {
+  let latestMs = null;
+
+  for (const field of SOURCE_UPDATE_TIME_FIELDS) {
+    const timestamp = parseDateMs(record?.[field]);
+    if (timestamp !== null && (latestMs === null || timestamp > latestMs)) {
+      latestMs = timestamp;
+    }
+  }
+
+  return latestMs === null ? null : new Date(latestMs).toISOString();
+}
+
+export function createSmartSearchChangeHash(record) {
+  return createHash("sha256")
+    .update(JSON.stringify(stableJsonValue(record ?? {})))
+    .digest("hex");
+}
+
+export function enrichSmartSearchRecord(record) {
+  const sourceUpdatedAt = resolveSmartSearchUpdatedAt(record);
+  const sourceChangeVersion = record?.notifyVersion == null ? null : String(record.notifyVersion);
+  const enriched = {
+    ...record,
+    sourceUpdatedAt,
+    sourceChangeVersion
   };
+  return {
+    ...enriched,
+    sourceChangeHash: createSmartSearchChangeHash(enriched)
+  };
+}
+
+export function pickSearchFields(record) {
+  const picked = Object.fromEntries(
+    DETAIL_INPUT_FIELDS.map((field) => [field, record?.[field] ?? null])
+  );
+
+  for (const field of SMART_SEARCH_FALLBACK_FIELDS) {
+    if (record && Object.prototype.hasOwnProperty.call(record, field)) {
+      picked[field] = record[field];
+    }
+  }
+
+  return enrichSmartSearchRecord(picked);
 }
 
 async function isValidGzipPage(filePath) {
@@ -168,7 +373,8 @@ async function fetchGzipPageOnce(runtime, pageNumber) {
         "content-type": "application/json",
         "content-length": Buffer.byteLength(body)
       },
-      timeoutMs: REQUEST_TIMEOUT_MS
+      timeoutMs: REQUEST_TIMEOUT_MS,
+      flowKey: "smart-search"
     },
     body
   );
@@ -184,6 +390,7 @@ async function fetchGzipPageOnce(runtime, pageNumber) {
   }
 
   const filePath = join(GZIP_DIR, pageFileName(pageNumber));
+  assertGzipResponse(response, `Page ${pageNumber}`);
   const decodedBuffer = response.decodedBuffer ?? decodeResponse(response.buffer, response.headers["content-encoding"]);
   const decodedText = decodedBuffer.toString("utf-8");
   const json = JSON.parse(decodedText);
@@ -191,10 +398,8 @@ async function fetchGzipPageOnce(runtime, pageNumber) {
     throw new Error(`Page ${pageNumber} returned an unexpected JSON shape.`);
   }
 
-  await writeFileAtomic(
-    filePath,
-    toGzipBuffer(response.buffer, decodedBuffer, response.headers["content-encoding"])
-  );
+  await writeFileAtomic(filePath, response.buffer);
+  await writeRawPageJson(pageNumber, json);
 
   return {
     pageNumber,
@@ -207,10 +412,12 @@ async function fetchGzipPageOnce(runtime, pageNumber) {
   };
 }
 
-async function fetchGzipPageWithResume(runtime, pageNumber, { forceRefresh = false } = {}) {
+export async function fetchGzipPageWithResume(runtime, pageNumber, { forceRefresh = false } = {}) {
+  await ensurePageOutputDirs();
   const filePath = join(GZIP_DIR, pageFileName(pageNumber));
   if (!forceRefresh && await isValidGzipPage(filePath)) {
     const pageJson = await readPageJsonFromGzip(filePath);
+    await writeRawPageJson(pageNumber, pageJson);
     return {
       pageNumber,
       filePath,
@@ -241,9 +448,53 @@ async function fetchGzipPageWithResume(runtime, pageNumber, { forceRefresh = fal
 
 export { getRecordKey };
 
+function recordUpdatedAtMs(record) {
+  return parseDateMs(record?.sourceUpdatedAt ?? resolveSmartSearchUpdatedAt(record));
+}
+
+function recordChangeVersion(record) {
+  return record?.sourceChangeVersion ?? (record?.notifyVersion == null ? null : String(record.notifyVersion));
+}
+
+function recordChangeHash(record) {
+  return record?.sourceChangeHash ?? createSmartSearchChangeHash(enrichSmartSearchRecord(record));
+}
+
+export function compareSmartSearchRecordFreshness(existingRecord, candidateRecord) {
+  const existingMs = recordUpdatedAtMs(existingRecord);
+  const candidateMs = recordUpdatedAtMs(candidateRecord);
+  if (existingMs !== null && candidateMs !== null && existingMs !== candidateMs) {
+    return candidateMs - existingMs;
+  }
+
+  const existingVersion = recordChangeVersion(existingRecord);
+  const candidateVersion = recordChangeVersion(candidateRecord);
+  if (existingVersion && candidateVersion && existingVersion !== candidateVersion) {
+    return candidateVersion.localeCompare(existingVersion, undefined, { numeric: true });
+  }
+
+  return 0;
+}
+
+export function hasSmartSearchRecordChanged(existingRecord, candidateRecord) {
+  if (!existingRecord) {
+    return true;
+  }
+
+  const freshness = compareSmartSearchRecordFreshness(existingRecord, candidateRecord);
+  if (freshness > 0) {
+    return true;
+  }
+  if (freshness < 0) {
+    return false;
+  }
+
+  return recordChangeHash(existingRecord) !== recordChangeHash(candidateRecord);
+}
+
 export function dedupeRecords(records) {
-  const seen = new Set();
   const unique = [];
+  const indexByKey = new Map();
   let duplicateRows = 0;
 
   for (const record of records) {
@@ -253,53 +504,80 @@ export function dedupeRecords(records) {
       continue;
     }
 
-    if (seen.has(key)) {
+    if (indexByKey.has(key)) {
       duplicateRows += 1;
+      const existingIndex = indexByKey.get(key);
+      if (hasSmartSearchRecordChanged(unique[existingIndex], record)) {
+        unique[existingIndex] = record;
+      }
       continue;
     }
 
-    seen.add(key);
+    indexByKey.set(key, unique.length);
     unique.push(record);
   }
 
   return { unique, duplicateRows };
 }
 
+export function buildExistingRecordIndex(records) {
+  const { unique } = dedupeRecords(records);
+  return new Map(unique.map((record) => [getRecordKey(record), record]).filter(([key]) => Boolean(key)));
+}
+
 async function readExistingFilteredRecords() {
   try {
-    const rows = await readJsonFile(FILTERED_OUTPUT_FILE);
+    const rows = await readRecordsFile(FILTERED_OUTPUT_FILE);
     return Array.isArray(rows) ? rows : [];
   } catch {
     return [];
   }
 }
 
-async function readExistingRecordKeys() {
+async function readExistingRecordIndex() {
   const existingRecords = await readExistingFilteredRecords();
-  return new Set(existingRecords.map(getRecordKey).filter(Boolean));
+  return buildExistingRecordIndex(existingRecords);
 }
 
 export function mergeIncrementalRecords(existingRecords, crawledRecords) {
   const { unique: uniqueCrawled, duplicateRows: duplicateInCrawl } = dedupeRecords(crawledRecords);
   const { unique: uniqueExisting, duplicateRows: duplicateInExisting } = dedupeRecords(existingRecords);
-  const existingKeys = new Set(uniqueExisting.map(getRecordKey).filter(Boolean));
+  const existingIndex = buildExistingRecordIndex(uniqueExisting);
   const newRecords = [];
+  const updatedRecords = [];
+  const replacedExistingKeys = new Set();
   let duplicateExistingSkipped = 0;
 
   for (const record of uniqueCrawled) {
     const key = getRecordKey(record);
-    if (key && existingKeys.has(key)) {
-      duplicateExistingSkipped += 1;
+
+    if (!key) {
+      newRecords.push(record);
       continue;
     }
 
-    if (key) {
-      existingKeys.add(key);
+    const existingRecord = existingIndex.get(key);
+    if (!existingRecord) {
+      existingIndex.set(key, record);
+      newRecords.push(record);
+      continue;
     }
-    newRecords.push(record);
+
+    if (hasSmartSearchRecordChanged(existingRecord, record)) {
+      existingIndex.set(key, record);
+      replacedExistingKeys.add(key);
+      updatedRecords.push(record);
+      continue;
+    }
+
+      duplicateExistingSkipped += 1;
   }
 
-  const finalRecords = [...newRecords, ...uniqueExisting];
+  const remainingExisting = uniqueExisting.filter((record) => {
+    const key = getRecordKey(record);
+    return !key || !replacedExistingKeys.has(key);
+  });
+  const finalRecords = [...newRecords, ...updatedRecords, ...remainingExisting];
 
   return {
     records: finalRecords,
@@ -313,6 +591,7 @@ export function mergeIncrementalRecords(existingRecords, crawledRecords) {
       duplicateInCrawl,
       duplicateExistingSkipped,
       newRecords: newRecords.length,
+      updatedRecords: updatedRecords.length,
       finalRecords: finalRecords.length
     }
   };
@@ -322,7 +601,7 @@ async function mergeFilteredRecords(crawledRecords) {
   const { unique: uniqueCrawled, duplicateRows: duplicateInCrawl } = dedupeRecords(crawledRecords);
 
   if (MERGE_MODE === "replace") {
-    await writeJson(FILTERED_OUTPUT_FILE, uniqueCrawled);
+    await writeNdjson(FILTERED_OUTPUT_FILE, uniqueCrawled);
     return {
       mode: "replace",
       mergePolicy: "replace",
@@ -337,41 +616,59 @@ async function mergeFilteredRecords(crawledRecords) {
 
   const existingRecords = await readExistingFilteredRecords();
   const { records, summary } = mergeIncrementalRecords(existingRecords, crawledRecords);
-  await writeJson(FILTERED_OUTPUT_FILE, records);
+  await writeNdjson(FILTERED_OUTPUT_FILE, records);
   return summary;
 }
 
-function recordsContainExistingKey(records, existingKeys) {
-  if (existingKeys.size === 0) {
+function recordsContainUnchangedExisting(records, existingIndex) {
+  if (existingIndex.size === 0) {
     return false;
   }
 
   return records.some((record) => {
     const key = getRecordKey(record);
-    return key && existingKeys.has(key);
+    const existingRecord = key ? existingIndex.get(key) : null;
+    return existingRecord && !hasSmartSearchRecordChanged(existingRecord, record);
   });
 }
 
-async function fetchPageIntoCache(runtime, pageNumber, effectivePageEnd, pageRecords, fetchedPages) {
+function bulkPageGzipLogItem(result) {
+  if (result.skipped) {
+    return null;
+  }
+  return {
+    id: `page-${result.pageNumber}`,
+    pageNumber: result.pageNumber,
+    filePath: result.filePath,
+    bytes: result.bytes,
+    source: "smart-search"
+  };
+}
+
+async function fetchPageIntoCache(runtime, pageNumber, effectivePageEnd, pageRecords, fetchedPages, gzipChunkLogger) {
   const result = await fetchGzipPageWithResume(runtime, pageNumber, {
     forceRefresh: FORCE_REFRESH
   });
   fetchedPages.push(pageNumber);
   pageRecords.set(pageNumber, result.records);
+  const logItem = bulkPageGzipLogItem(result);
+  if (logItem) {
+    await gzipChunkLogger.add(logItem);
+  }
   if (pageNumber % 25 === 0 || pageNumber === effectivePageEnd) {
     console.log(`Fetched page ${pageNumber}/${effectivePageEnd}`);
   }
   return result;
 }
 
-async function fetchPendingPages(runtime, pending, effectivePageEnd, existingKeys, logger) {
+async function fetchPendingPages(runtime, pending, effectivePageEnd, existingIndex, logger, gzipChunkLogger) {
   const fetchedPages = [];
   const pageRecords = new Map();
-  const useEarlyExit = EARLY_EXIT_ON_EXISTING && MERGE_MODE === "incremental" && existingKeys.size > 0;
+  const useEarlyExit = EARLY_EXIT_ON_EXISTING && MERGE_MODE === "incremental" && existingIndex.size > 0;
 
   if (!useEarlyExit) {
     await runWithConcurrency(pending, CONCURRENCY, (pageNumber) =>
-      fetchPageIntoCache(runtime, pageNumber, effectivePageEnd, pageRecords, fetchedPages)
+      fetchPageIntoCache(runtime, pageNumber, effectivePageEnd, pageRecords, fetchedPages, gzipChunkLogger)
     );
     return { fetchedPages, pageRecords, earlyExit: null };
   }
@@ -379,18 +676,18 @@ async function fetchPendingPages(runtime, pending, effectivePageEnd, existingKey
   for (let offset = 0; offset < pending.length; offset += CONCURRENCY) {
     const batch = pending.slice(offset, offset + CONCURRENCY);
     await runWithConcurrency(batch, CONCURRENCY, (pageNumber) =>
-      fetchPageIntoCache(runtime, pageNumber, effectivePageEnd, pageRecords, fetchedPages)
+      fetchPageIntoCache(runtime, pageNumber, effectivePageEnd, pageRecords, fetchedPages, gzipChunkLogger)
     );
 
     for (const pageNumber of batch) {
-      if (recordsContainExistingKey(pageRecords.get(pageNumber) ?? [], existingKeys)) {
+      if (recordsContainUnchangedExisting(pageRecords.get(pageNumber) ?? [], existingIndex)) {
         const earlyExit = {
           enabled: true,
           stoppedAtPage: pageNumber,
           fetchedPages: fetchedPages.length,
-          reason: "existing-record"
+          reason: "unchanged-existing-record"
         };
-        console.log(`Early exit at page ${pageNumber}: found existing record.`);
+        console.log(`Early exit at page ${pageNumber}: found unchanged existing record.`);
         await logger.info("bulk early exit", earlyExit);
         return { fetchedPages, pageRecords, earlyExit };
       }
@@ -431,9 +728,9 @@ async function writeRecordsByDetailApi(records) {
   const summary = [];
   for (const [groupKey, rows] of Array.from(groups.entries()).sort(([left], [right]) => left.localeCompare(right))) {
     const group = getDetailApiGroup(groupKey);
-    const fileName = group?.fileName ?? `${safeGroupFileName(groupKey)}.json`;
+    const fileName = group?.fileName ?? `${safeGroupFileName(groupKey)}.ndjson`;
     const filePath = join(BY_BIDFORM_DIR, fileName);
-    await writeJson(filePath, rows);
+    await writeNdjson(filePath, rows);
     summary.push({
       groupKey,
       endpointKey: group?.endpointKey ?? null,
@@ -448,12 +745,22 @@ async function writeRecordsByDetailApi(records) {
 }
 
 export async function fetchBulkGzip() {
-  const logger = await createJobLogFile("bulk-gzip");
+  const logger = await createJobLogFile("bulk-gzip", FLOW_LOG_CONTEXTS.smartSearchGzip);
   const jobStartedAt = logger.startedAt;
+  const gzipChunkLogger = createGzipChunkLogger(logger, {
+    flow: "bulk-smart-search",
+    chunkSize: 25
+  });
+  try {
   const runtime = await readOrCreateRuntimeToken();
   await fs.mkdir(GZIP_DIR, { recursive: true });
+  await fs.mkdir(RAW_DIR, { recursive: true });
 
   const firstPageResult = await fetchGzipPageWithResume(runtime, PAGE_START, { forceRefresh: FORCE_REFRESH });
+  const firstPageLogItem = bulkPageGzipLogItem(firstPageResult);
+  if (firstPageLogItem) {
+    await gzipChunkLogger.add(firstPageLogItem);
+  }
   const firstPageJson = firstPageResult.pageJson;
   const detectedTotalPages = Number.isInteger(firstPageJson?.page?.totalPages)
     ? firstPageJson.page.totalPages
@@ -469,7 +776,7 @@ export async function fetchBulkGzip() {
     forceRefresh: FORCE_REFRESH
   });
   const pendingAfterFirstPage = pending.filter((pageNumber) => pageNumber !== PAGE_START);
-  const existingRecordKeys = await readExistingRecordKeys();
+  const existingRecordIndex = await readExistingRecordIndex();
 
   console.log(
     `Fetching gzip pages ${PAGE_START}-${effectivePageEnd}, requestedPageSize=${PAGE_SIZE}, detectedPageSize=${detectedPageSize}, concurrency=${CONCURRENCY}, forceRefresh=${FORCE_REFRESH}, mergeMode=${MERGE_MODE}...`
@@ -488,7 +795,7 @@ export async function fetchBulkGzip() {
     forceRefresh: FORCE_REFRESH,
     mergeMode: MERGE_MODE,
     earlyExitOnExisting: EARLY_EXIT_ON_EXISTING,
-    existingRecordKeys: existingRecordKeys.size,
+    existingRecordKeys: existingRecordIndex.size,
     validExisting,
     invalidExisting,
     pending: pendingAfterFirstPage.length,
@@ -497,16 +804,16 @@ export async function fetchBulkGzip() {
 
   const firstPageEarlyExit = EARLY_EXIT_ON_EXISTING
     && MERGE_MODE === "incremental"
-    && recordsContainExistingKey(firstPageResult.records, existingRecordKeys)
+    && recordsContainUnchangedExisting(firstPageResult.records, existingRecordIndex)
     ? {
         enabled: true,
         stoppedAtPage: PAGE_START,
         fetchedPages: 1,
-        reason: "existing-record"
+        reason: "unchanged-existing-record"
       }
     : null;
   if (firstPageEarlyExit) {
-    console.log(`Early exit at page ${PAGE_START}: found existing record.`);
+    console.log(`Early exit at page ${PAGE_START}: found unchanged existing record.`);
     await logger.info("bulk early exit", firstPageEarlyExit);
   }
 
@@ -520,9 +827,11 @@ export async function fetchBulkGzip() {
         runtime,
         pendingAfterFirstPage,
         effectivePageEnd,
-        existingRecordKeys,
-        logger
+        existingRecordIndex,
+        logger,
+        gzipChunkLogger
       );
+  await gzipChunkLogger.flush("bulk-pages-complete");
   pageRecords.set(PAGE_START, firstPageResult.records);
   const pagesToMerge = earlyExit?.stoppedAtPage !== undefined && earlyExit?.stoppedAtPage !== null
     ? pages.filter((pageNumber) => pageNumber <= earlyExit.stoppedAtPage)
@@ -546,8 +855,22 @@ export async function fetchBulkGzip() {
   }
 
   const mergeSummary = await mergeFilteredRecords(crawledRecords);
-  const filteredRecords = await readJsonFile(FILTERED_OUTPUT_FILE);
+  const filteredRecords = await readRecordsFile(FILTERED_OUTPUT_FILE);
   const detailApiFiles = await writeRecordsByDetailApi(filteredRecords);
+  const contractPoSource = SCAN_CONFIG.contractPoSourceMode === "filtered-list-discovery"
+    ? {
+        outputFile: FILTERED_OUTPUT_FILE,
+        records: filteredRecords,
+        stats: {
+          sourceMode: SCAN_CONFIG.contractPoSourceMode,
+          sourceRows: filteredRecords.length,
+          selectedSourceRecords: filteredRecords.length,
+          skipped: true,
+          reason: "contract-list-and-detail-run-in-scan-gzip-hoso-pipeline"
+        },
+        contractSearch: null
+      }
+    : await createContractPoSourceFromFilteredRows(filteredRecords, runtime, logger);
 
   const speed = durationSummary(jobStartedAt);
   const summary = {
@@ -569,7 +892,14 @@ export async function fetchBulkGzip() {
     merge: mergeSummary,
     detailApiFiles,
     gzipDir: GZIP_DIR,
+    rawDir: RAW_DIR,
     filteredOutputFile: FILTERED_OUTPUT_FILE,
+    contractPoSourceFile: contractPoSource.outputFile,
+    contractPoSource: {
+      records: contractPoSource.records.length,
+      stats: contractPoSource.stats,
+      contractSearch: contractPoSource.contractSearch
+    },
     speed
   };
   await logger.info("bulk job finished", {
@@ -582,9 +912,28 @@ export async function fetchBulkGzip() {
     recordsWritten: mergeSummary.finalRecords,
     recordsPerSecond: speed.durationSeconds > 0 ? Number((mergeSummary.finalRecords / speed.durationSeconds).toFixed(3)) : null,
     pagesPerSecond: speed.durationSeconds > 0 ? Number((pagesToMerge.length / speed.durationSeconds).toFixed(3)) : null,
-    detailApiFiles
+    detailApiFiles,
+    contractPoSource: {
+      records: contractPoSource.records.length,
+      stats: contractPoSource.stats,
+      contractSearch: contractPoSource.contractSearch
+    }
   });
+  await writeJobResult(logger, "success", summary);
   return summary;
+  } catch (error) {
+    await gzipChunkLogger.flush("bulk-job-failed");
+    const speed = durationSummary(jobStartedAt);
+    await logger.error("bulk job failed", {
+      ...speed,
+      error: errorSummary(error)
+    });
+    await writeJobResult(logger, "failed", {
+      ...speed,
+      error: errorSummary(error)
+    });
+    throw error;
+  }
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

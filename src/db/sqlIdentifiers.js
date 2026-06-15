@@ -1,4 +1,4 @@
-const IDENTIFIER_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const IDENTIFIER_PATTERN = /^[\p{L}_][\p{L}\p{N}_]*$/u;
 
 export function assertSqlIdentifier(value, label) {
   if (!IDENTIFIER_PATTERN.test(String(value ?? ""))) {

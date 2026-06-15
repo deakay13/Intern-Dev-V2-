@@ -1,19 +1,19 @@
 export const DETAIL_API_GROUPS = {
   ldt: {
     endpointKey: "ldt",
-    fileName: "ttc-ldt.json",
+    fileName: "ttc-ldt.ndjson",
     label: "ttc-ldt",
     bidForms: ["CGTT", "CHCT", "DTHC", "DTRR", "TVCN"]
   },
   vkAdb: {
     endpointKey: "vkAdb",
-    fileName: "ttc-vk-adb.json",
+    fileName: "ttc-vk-adb.ndjson",
     label: "ttc-vk-adb",
     bidForms: ["KHAC"]
   },
   onlineReoffer: {
     endpointKey: "onlineReoffer",
-    fileName: "detail.json",
+    fileName: "detail.ndjson",
     label: "detail",
     bidForms: ["CGTTRG"]
   }

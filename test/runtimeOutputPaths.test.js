@@ -1,0 +1,51 @@
+import assert from "node:assert/strict";
+import { normalize } from "node:path";
+import { test } from "node:test";
+import { MICROSERVICES_CONFIG, OUTPUT_PATHS } from "../src/config/appConfig.js";
+
+function endsWithPath(filePath, suffix) {
+  return normalize(filePath).endsWith(normalize(suffix));
+}
+
+test("runtime output paths are grouped by pipeline step", () => {
+  assert.equal(endsWithPath(OUTPUT_PATHS.runtimeTokenFile, "src/data/json/01-auth/runtime-token.json"), true);
+  assert.equal(endsWithPath(OUTPUT_PATHS.gzipDir, "src/data/json/02-smart-search/gzip"), true);
+  assert.equal(endsWithPath(OUTPUT_PATHS.smartSearchRawDir, "src/data/json/02-smart-search/raw"), true);
+  assert.equal(endsWithPath(OUTPUT_PATHS.filteredOutputFile, "src/data/json/02-smart-search/clean/filtered.ndjson"), true);
+  assert.equal(endsWithPath(OUTPUT_PATHS.byBidFormDir, "src/data/json/02-smart-search/clean/detail-input"), true);
+  assert.equal(endsWithPath(OUTPUT_PATHS.contractPoSearchGzipDir, "src/data/json/02-smart-search/contract-search/gzip"), true);
+  assert.equal(endsWithPath(OUTPUT_PATHS.contractPoSearchRawDir, "src/data/json/02-smart-search/contract-search/raw"), true);
+  assert.equal(endsWithPath(OUTPUT_PATHS.contractPoSearchCleanDir, "src/data/json/02-smart-search/contract-search/clean"), true);
+  assert.equal(endsWithPath(OUTPUT_PATHS.contractPoListSourceGzipDir, "src/data/json/02-smart-search/contract-list/gzip"), true);
+  assert.equal(endsWithPath(OUTPUT_PATHS.contractPoListSourceRawDir, "src/data/json/02-smart-search/contract-list/raw"), true);
+  assert.equal(endsWithPath(OUTPUT_PATHS.contractPoListSourceCleanDir, "src/data/json/02-smart-search/contract-list/clean"), true);
+  assert.equal(endsWithPath(OUTPUT_PATHS.detailGzipDir, "src/data/json/03-detail/gzip"), true);
+  assert.equal(endsWithPath(OUTPUT_PATHS.detailRawDir, "src/data/json/03-detail/raw"), true);
+  assert.equal(endsWithPath(OUTPUT_PATHS.contractorResultGzipDir, "src/data/json/03-detail/contractor-result/gzip"), true);
+  assert.equal(endsWithPath(OUTPUT_PATHS.contractorResultRawDir, "src/data/json/03-detail/contractor-result/raw"), true);
+  assert.equal(endsWithPath(OUTPUT_PATHS.contractPoDir, "src/data/json/04-ho-so"), true);
+  assert.equal(endsWithPath(OUTPUT_PATHS.contractPoListGzipDir, "src/data/json/04-ho-so/list/gzip"), true);
+  assert.equal(endsWithPath(OUTPUT_PATHS.contractPoListRawDir, "src/data/json/04-ho-so/list/raw"), true);
+  assert.equal(endsWithPath(OUTPUT_PATHS.contractPoListCleanDir, "src/data/json/04-ho-so/list/clean"), true);
+  assert.equal(endsWithPath(OUTPUT_PATHS.contractPoDetailGzipDir, "src/data/json/04-ho-so/detail/gzip"), true);
+  assert.equal(endsWithPath(OUTPUT_PATHS.contractPoDetailRawDir, "src/data/json/04-ho-so/detail/raw"), true);
+  assert.equal(endsWithPath(OUTPUT_PATHS.contractPoDetailCleanDir, "src/data/json/04-ho-so/detail/clean"), true);
+  assert.equal(endsWithPath(OUTPUT_PATHS.hsmtGzipDir, "src/data/json/05-hsmt/gzip"), true);
+  assert.equal(endsWithPath(OUTPUT_PATHS.hsmtRawDir, "src/data/json/05-hsmt/raw"), true);
+  assert.equal(endsWithPath(OUTPUT_PATHS.hsmtCleanDir, "src/data/json/05-hsmt/clean"), true);
+  assert.equal(endsWithPath(OUTPUT_PATHS.hsmtExtractedDir, "src/data/json/05-hsmt/extracted"), true);
+  assert.equal(endsWithPath(OUTPUT_PATHS.hsmtFileDir, "src/data/json/05-hsmt/files"), true);
+  assert.equal(endsWithPath(OUTPUT_PATHS.hsmtFileDownloadDir, "src/data/json/05-hsmt/files/download"), true);
+  assert.equal(endsWithPath(OUTPUT_PATHS.hsmtFileChunkDir, "src/data/json/05-hsmt/files/chunks"), true);
+});
+
+test("microservices config exposes Redis, RabbitMQ, object storage, and proxy manager settings", () => {
+  assert.equal(typeof MICROSERVICES_CONFIG.enabled, "boolean");
+  assert.equal(MICROSERVICES_CONFIG.redis.runtimeTokenKey, "auth:runtime-token:current");
+  assert.equal(MICROSERVICES_CONFIG.rabbitMq.queues.detailTasks, "detail-tasks");
+  assert.equal(MICROSERVICES_CONFIG.rabbitMq.queues.hsmtFileDownloadTasks, "hsmt-file-download-tasks");
+  assert.equal(MICROSERVICES_CONFIG.objectStorage.bucket, "msc-pipeline");
+  assert.equal(MICROSERVICES_CONFIG.proxyManager.endpointQuotaKeys.includes("hsmt"), true);
+  assert.equal(MICROSERVICES_CONFIG.proxyManager.directFlowKeys.includes("smart-search"), true);
+  assert.equal(Array.isArray(MICROSERVICES_CONFIG.proxyManager.flowPools.detail), true);
+});

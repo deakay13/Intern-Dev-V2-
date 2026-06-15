@@ -7,6 +7,8 @@ import {
   PORTAL_PAGE_URL,
   SMART_SEARCH_URL
 } from "../config/appConfig.js";
+import { FLOW_LOG_CONTEXTS } from "../logging/flowLogContext.js";
+import { createJobLogFile, durationSummary, errorSummary, writeJobResult } from "../logging/jobLogFile.js";
 
 const DEFAULT_OUTPUT_FILE = OUTPUT_PATHS.runtimeTokenFile;
 
@@ -110,17 +112,65 @@ async function writeJson(filePath, value) {
   await fs.writeFile(filePath, `${JSON.stringify(value, null, 2)}\n`, "utf-8");
 }
 
+function summarizeEndpoint(endpoint) {
+  const url = new URL(endpoint);
+  return {
+    origin: url.origin,
+    path: url.pathname,
+    hasToken: url.searchParams.has("token")
+  };
+}
+
+export async function saveRuntimeToken(outputFile = DEFAULT_OUTPUT_FILE) {
+  const logger = await createJobLogFile("auth-token", FLOW_LOG_CONTEXTS.authToken);
+  const startedAt = logger.startedAt;
+
+  await logger.info("auth token started", {
+    pageUrl: PORTAL_PAGE_URL,
+    outputFile
+  });
+
+  try {
+    const result = await getRuntimeToken();
+    await writeJson(outputFile, result);
+    const speed = durationSummary(startedAt);
+    const summary = {
+      logFile: logger.filePath,
+      outputFile,
+      endpoint: summarizeEndpoint(result.endpoint),
+      tokenLength: result.token?.length ?? 0,
+      hasCookie: Boolean(result.headers?.cookie),
+      cookieCount: Array.isArray(result.cookies) ? result.cookies.length : 0,
+      speed
+    };
+    await logger.info("auth token finished", summary);
+    await writeJobResult(logger, "success", summary);
+    return { ...result, logFile: logger.filePath, outputFile, speed };
+  } catch (error) {
+    const speed = durationSummary(startedAt);
+    await logger.error("auth token failed", {
+      ...speed,
+      error: errorSummary(error)
+    });
+    await writeJobResult(logger, "failed", {
+      ...speed,
+      error: errorSummary(error)
+    });
+    throw error;
+  }
+}
+
 function isExecutedDirectly() {
   return process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
 }
 
 if (isExecutedDirectly()) {
   try {
-    const result = await getRuntimeToken();
-    await writeJson(DEFAULT_OUTPUT_FILE, result);
+    const result = await saveRuntimeToken();
     console.log(`Runtime token: ${result.token}`);
     console.log(`Endpoint: ${result.endpoint}`);
-    console.log(`Saved: ${DEFAULT_OUTPUT_FILE}`);
+    console.log(`Saved: ${result.outputFile}`);
+    console.log(`Log: ${result.logFile}`);
   } catch (error) {
     process.exitCode = 1;
     console.error(`Get runtime token failed: ${error.message}`);

@@ -1,12 +1,39 @@
 import { fileURLToPath } from "url";
 import { DB_CONFIG } from "../config/appConfig.js";
-import { createJobLogFile, durationSummary } from "../logging/jobLogFile.js";
-import { createDatabaseSql, createDetailSchemaSql } from "./detailSchema.js";
+import { FLOW_LOG_CONTEXTS } from "../logging/flowLogContext.js";
+import { createJobLogFile, durationSummary, errorSummary, writeJobResult } from "../logging/jobLogFile.js";
 import { createProcurementSchemaSql } from "./procurementSchema.js";
+import { quoteSqlIdentifier } from "./sqlIdentifiers.js";
 import { createSqlPool } from "./sqlServerPool.js";
 
+function sqlString(value) {
+  return String(value).replace(/'/g, "''");
+}
+
+export function createDatabaseSql(database) {
+  const databaseName = quoteSqlIdentifier(database, "DB_DATABASE");
+  const databaseLiteral = sqlString(database);
+  return `
+IF DB_ID(N'${databaseLiteral}') IS NULL
+BEGIN
+  CREATE DATABASE ${databaseName};
+END;
+`;
+}
+
+export function createSchemaSql(schema) {
+  const schemaName = quoteSqlIdentifier(schema, "DB_SCHEMA");
+  const schemaLiteral = sqlString(schema);
+  return `
+IF SCHEMA_ID(N'${schemaLiteral}') IS NULL
+BEGIN
+  EXEC(N'CREATE SCHEMA ${schemaName}');
+END;
+`;
+}
+
 export async function setupDatabase() {
-  const logger = await createJobLogFile("db-setup");
+  const logger = await createJobLogFile("db-setup", FLOW_LOG_CONTEXTS.dbSetup);
   const startedAt = logger.startedAt;
   let masterPool;
   let dbPool;
@@ -25,19 +52,23 @@ export async function setupDatabase() {
     await masterPool.request().batch(createDatabaseSql(DB_CONFIG.database));
 
     dbPool = await createSqlPool(DB_CONFIG.database);
-    await dbPool.request().batch(createDetailSchemaSql(DB_CONFIG));
+    await dbPool.request().batch(createSchemaSql(DB_CONFIG.schema));
     await dbPool.request().batch(createProcurementSchemaSql(DB_CONFIG));
 
     const speed = durationSummary(startedAt);
     await logger.info("database setup finished", speed);
-    return {
+    const summary = {
       logFile: logger.filePath,
       database: DB_CONFIG.database,
       schema: DB_CONFIG.schema,
       speed
     };
+    await writeJobResult(logger, "success", summary);
+    return summary;
   } catch (error) {
-    await logger.error("database setup failed", { error: error.message });
+    const speed = durationSummary(startedAt);
+    await logger.error("database setup failed", { ...speed, error: errorSummary(error) });
+    await writeJobResult(logger, "failed", { ...speed, error: errorSummary(error) });
     throw error;
   } finally {
     if (dbPool) {

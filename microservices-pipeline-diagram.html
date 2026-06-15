@@ -1,0 +1,943 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sơ đồ microservices streaming pipeline</title>
+  <style>
+    :root {
+      --bg: #f5f7fb;
+      --paper: #ffffff;
+      --ink: #172033;
+      --muted: #5f6b7a;
+      --line: #53657d;
+      --soft-line: #cbd5e1;
+      --service: #eff6ff;
+      --service-border: #1d4ed8;
+      --worker: #ecfdf5;
+      --worker-border: #059669;
+      --infra: #fff7ed;
+      --infra-border: #ea580c;
+      --data: #f8fafc;
+      --data-border: #64748b;
+      --warn: #fef2f2;
+      --warn-border: #dc2626;
+      --ok: #f0fdf4;
+      --ok-border: #16a34a;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: Arial, Helvetica, sans-serif;
+    }
+    header, .page {
+      max-width: 1320px;
+      margin: 0 auto;
+      padding: 26px 24px 0;
+    }
+    h1 { margin: 0 0 8px; font-size: 30px; line-height: 1.2; }
+    h2 { margin: 0 0 12px; font-size: 20px; }
+    h3 { margin: 0 0 8px; font-size: 16px; }
+    p, li, td { color: var(--muted); line-height: 1.5; }
+    p { margin: 0; font-size: 14px; }
+    code {
+      padding: 2px 5px;
+      border: 1px solid #e2e8f0;
+      border-radius: 5px;
+      background: #f8fafc;
+      color: #0f172a;
+      font-size: 13px;
+    }
+    .cards, .grid-2 {
+      display: grid;
+      gap: 14px;
+      margin: 18px 0;
+    }
+    .cards { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .card, .section, .canvas {
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      background: var(--paper);
+      box-shadow: 0 8px 22px rgba(15, 23, 42, 0.05);
+    }
+    .card, .section { padding: 16px; }
+    .canvas {
+      overflow-x: auto;
+      margin-top: 12px;
+    }
+    svg {
+      display: block;
+    }
+    .pipeline-svg {
+      width: 1280px;
+      min-width: 1280px;
+      height: 1180px;
+    }
+    .db-canvas {
+      overflow-x: auto;
+      margin-top: 10px;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      background: #fbfdff;
+    }
+    .db-svg {
+      width: 1280px;
+      min-width: 1280px;
+      height: 760px;
+    }
+    .box { rx: 8; stroke-width: 2; }
+    .service { fill: var(--service); stroke: var(--service-border); }
+    .worker { fill: var(--worker); stroke: var(--worker-border); }
+    .infra { fill: var(--infra); stroke: var(--infra-border); }
+    .data { fill: var(--data); stroke: var(--data-border); }
+    .warn { fill: var(--warn); stroke: var(--warn-border); }
+    .ok { fill: var(--ok); stroke: var(--ok-border); }
+    .lane { fill: #fbfdff; stroke: #dbe4ef; stroke-width: 1; rx: 10; }
+    .arrow {
+      fill: none;
+      stroke: var(--line);
+      stroke-width: 2;
+      marker-end: url(#arrow);
+    }
+    .dash { stroke-dasharray: 7 6; }
+    .soft { stroke: var(--soft-line); }
+    .title { fill: var(--ink); font-size: 15px; font-weight: 700; }
+    .sub { fill: var(--muted); font-size: 12px; }
+    .tiny { fill: var(--muted); font-size: 11px; }
+    .label {
+      fill: #334155;
+      font-size: 12px;
+      paint-order: stroke;
+      stroke: #ffffff;
+      stroke-linejoin: round;
+      stroke-width: 4;
+    }
+    .db-node { fill: #ffffff; stroke: #64748b; stroke-width: 1.5; rx: 8; }
+    .db-core { fill: #eff6ff; stroke: #1d4ed8; }
+    .db-dim { fill: #f0fdf4; stroke: #16a34a; }
+    .db-child { fill: #f8fafc; stroke: #64748b; }
+    .db-result { fill: #fff7ed; stroke: #ea580c; }
+    .db-contract { fill: #fef2f2; stroke: #dc2626; }
+    .db-arrow {
+      fill: none;
+      stroke: #53657d;
+      stroke-width: 1.8;
+      marker-start: none;
+      marker-end: url(#db-arrow);
+    }
+    .db-arrow-soft {
+      fill: none;
+      stroke: #94a3b8;
+      stroke-width: 1.5;
+      marker-start: none;
+      marker-end: url(#db-arrow);
+    }
+    .db-title { fill: #172033; font-size: 13px; font-weight: 700; }
+    .db-field { fill: #5f6b7a; font-size: 11px; }
+    .db-label {
+      fill: #334155;
+      font-size: 10px;
+      paint-order: stroke;
+      stroke: #fbfdff;
+      stroke-linejoin: round;
+      stroke-width: 4;
+    }
+    .lane-title { fill: #334155; font-size: 13px; font-weight: 700; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 8px;
+      font-size: 13px;
+    }
+    th, td {
+      vertical-align: top;
+      padding: 9px 10px;
+      border: 1px solid #e2e8f0;
+      text-align: left;
+    }
+    th {
+      background: #f8fafc;
+      color: #334155;
+      font-weight: 700;
+    }
+    ul {
+      margin: 8px 0 0 18px;
+      padding: 0;
+      font-size: 13px;
+    }
+    .note {
+      border-left: 4px solid #2563eb;
+      background: #eff6ff;
+      padding: 12px 14px;
+      margin-top: 14px;
+      border-radius: 6px;
+      color: #334155;
+      font-size: 13px;
+      line-height: 1.55;
+    }
+    .mono {
+      display: block;
+      white-space: pre-wrap;
+      word-break: break-word;
+      margin-top: 6px;
+      padding: 9px 10px;
+      border: 1px solid #e2e8f0;
+      border-radius: 6px;
+      background: #0f172a;
+      color: #e2e8f0;
+      font: 12px/1.45 Consolas, "Courier New", monospace;
+    }
+    .subheading { margin-top: 16px; }
+    @media (max-width: 980px) {
+      .cards, .grid-2 { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Sơ đồ microservices streaming pipeline</h1>
+  </header>
+
+  <main class="page">
+    <section class="cards" aria-label="Tóm tắt">
+      <article class="card">
+        <h3>Lệnh chính</h3>
+        <p><code>npm run services:build</code> build image.</p>
+        <p><code>npm run services:streaming</code> chạy crawl gzip streaming.</p>
+      </article>
+      <article class="card">
+        <h3>Token dùng chung</h3>
+        <p>Luồng 1 ghi token/cookie vào Redis và vẫn ghi file fallback trong <code>src/data</code>.</p>
+      </article>
+      <article class="card">
+        <h3>Queue chính</h3>
+        <p><code>detail-tasks</code>, <code>contractor-result-tasks</code>, <code>hoso-tasks</code>, <code>hsmt-tasks</code>.</p>
+      </article>
+      <article class="card">
+        <h3>Storage hiện tại</h3>
+        <p>Gzip, raw, clean và log ghi vào shared volume <code>./src/data:/app/src/data</code>.</p>
+      </article>
+    </section>
+
+    <section class="canvas" aria-label="Sơ đồ pipeline">
+      <svg class="pipeline-svg" viewBox="0 0 1280 1180" role="img" aria-labelledby="diagram-title diagram-desc">
+        <title id="diagram-title">Streaming microservices pipeline</title>
+        <desc id="diagram-desc">Auth ghi Redis token, Bulk publish task, Detail Contractor Hoso HSMT consume song song, các bước extract và mapping chạy sau crawl.</desc>
+        <defs>
+          <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
+            <path d="M0,0 L0,6 L9,3 z" fill="#53657d"></path>
+          </marker>
+        </defs>
+
+        <rect x="30" y="24" width="1220" height="46" class="lane"></rect>
+        <text x="52" y="54" class="lane-title">0. Docker runtime</text>
+
+        <rect x="60" y="100" width="200" height="80" class="box infra"></rect>
+        <text x="160" y="128" text-anchor="middle" class="title">Command</text>
+        <text x="160" y="150" text-anchor="middle" class="sub">npm run services:streaming</text>
+        <text x="160" y="168" text-anchor="middle" class="tiny">build riêng: services:build</text>
+
+        <rect x="335" y="88" width="220" height="104" class="box infra"></rect>
+        <text x="445" y="116" text-anchor="middle" class="title">RabbitMQ</text>
+        <text x="445" y="138" text-anchor="middle" class="sub">exchange msc.pipeline</text>
+        <text x="445" y="156" text-anchor="middle" class="tiny">prefetch mặc định 10</text>
+        <text x="445" y="174" text-anchor="middle" class="tiny">HSMT worker prefetch 1</text>
+
+        <rect x="640" y="88" width="220" height="104" class="box infra"></rect>
+        <text x="750" y="116" text-anchor="middle" class="title">Redis</text>
+        <text x="750" y="138" text-anchor="middle" class="sub">runtime token shared</text>
+        <text x="750" y="156" text-anchor="middle" class="tiny">auth:runtime-token:current</text>
+        <text x="750" y="174" text-anchor="middle" class="tiny">TTL 3600s</text>
+
+        <rect x="950" y="88" width="230" height="104" class="box data"></rect>
+        <text x="1065" y="116" text-anchor="middle" class="title">Shared data</text>
+        <text x="1065" y="138" text-anchor="middle" class="sub">src/data/json + src/data/log</text>
+        <text x="1065" y="156" text-anchor="middle" class="tiny">gzip raw + NDJSON clean/extracted</text>
+        <text x="1065" y="174" text-anchor="middle" class="tiny">MinIO/S3 chỉ là cấu hình dự phòng</text>
+
+        <path d="M260 140 H335" class="arrow"></path>
+        <path d="M260 155 C370 225, 650 220, 750 192" class="arrow soft"></path>
+        <path d="M260 168 C420 265, 965 250, 1065 192" class="arrow soft"></path>
+
+        <rect x="30" y="286" width="1220" height="262" class="lane"></rect>
+        <text x="52" y="314" class="lane-title">1. Luồng 1 và Luồng 2</text>
+
+        <rect x="70" y="358" width="220" height="104" class="box service"></rect>
+        <text x="180" y="386" text-anchor="middle" class="title">Auth Redis Service</text>
+        <text x="180" y="408" text-anchor="middle" class="sub">Luồng 1</text>
+        <text x="180" y="428" text-anchor="middle" class="tiny">npm run auth:token:redis</text>
+        <text x="180" y="446" text-anchor="middle" class="tiny">ghi Redis + runtime-token.json</text>
+
+        <rect x="380" y="344" width="270" height="132" class="box service"></rect>
+        <text x="515" y="372" text-anchor="middle" class="title">Streaming Bulk Publisher</text>
+        <text x="515" y="394" text-anchor="middle" class="sub">Luồng 2 smart-search</text>
+        <text x="515" y="414" text-anchor="middle" class="tiny">CONCURRENCY=10</text>
+        <text x="515" y="432" text-anchor="middle" class="tiny">PAGE_SIZE=50, PAGE_START=0, PAGE_END=199</text>
+        <text x="515" y="450" text-anchor="middle" class="tiny">batch: 2 page = khoảng 100 record</text>
+        <text x="515" y="468" text-anchor="middle" class="tiny">lọc new/updated, ghi filtered.ndjson + publish</text>
+
+        <rect x="740" y="326" width="270" height="168" class="box infra"></rect>
+        <text x="875" y="354" text-anchor="middle" class="title">RabbitMQ routing</text>
+        <text x="875" y="378" text-anchor="middle" class="sub">Luồng 2 publish 3 queue gốc</text>
+        <text x="875" y="402" text-anchor="middle" class="tiny">task.detail -> detail-tasks</text>
+        <text x="875" y="422" text-anchor="middle" class="tiny">task.contractor-result -> contractor-result-tasks</text>
+        <text x="875" y="442" text-anchor="middle" class="tiny">task.hoso -> hoso-tasks</text>
+        <text x="875" y="462" text-anchor="middle" class="tiny">done -> worker drain rồi tự dừng</text>
+
+        <rect x="1060" y="350" width="150" height="120" class="box data"></rect>
+        <text x="1135" y="378" text-anchor="middle" class="title">02-smart-search</text>
+        <text x="1135" y="402" text-anchor="middle" class="sub">gzip/raw/clean</text>
+        <text x="1135" y="424" text-anchor="middle" class="tiny">filtered.ndjson</text>
+        <text x="1135" y="444" text-anchor="middle" class="tiny">detail-input/*.ndjson</text>
+
+        <path d="M290 404 H380" class="arrow"></path>
+        <path d="M750 242 C690 306, 560 315, 515 344" class="arrow dash"></path>
+        <path d="M650 410 H740" class="arrow"></path>
+        <path d="M650 468 C755 530, 1025 525, 1135 470" class="arrow"></path>
+        <text x="318" y="392" class="label">token</text>
+        <text x="682" y="398" class="label">publish task</text>
+        <text x="760" y="520" class="label">ghi snapshot</text>
+
+        <rect x="30" y="586" width="1220" height="310" class="lane"></rect>
+        <text x="52" y="614" class="lane-title">2. Worker streaming chạy song song</text>
+
+        <rect x="60" y="664" width="255" height="142" class="box worker"></rect>
+        <text x="188" y="692" text-anchor="middle" class="title">Detail Worker</text>
+        <text x="188" y="714" text-anchor="middle" class="sub">Luồng 3.1</text>
+        <text x="188" y="734" text-anchor="middle" class="tiny">consume detail-tasks</text>
+        <text x="188" y="752" text-anchor="middle" class="tiny">3 nhóm x 3 request, delay 150ms</text>
+        <text x="188" y="770" text-anchor="middle" class="tiny">gom STREAMING_DETAIL_HSMT_BATCH_SIZE=100</text>
+        <text x="188" y="788" text-anchor="middle" class="tiny">publish batch HSMT</text>
+
+        <rect x="360" y="664" width="255" height="142" class="box worker"></rect>
+        <text x="488" y="692" text-anchor="middle" class="title">Contractor-result Worker</text>
+        <text x="488" y="714" text-anchor="middle" class="sub">Luồng 3.2</text>
+        <text x="488" y="734" text-anchor="middle" class="tiny">consume contractor-result-tasks</text>
+        <text x="488" y="752" text-anchor="middle" class="tiny">3 nhóm x 3 request, delay 150ms</text>
+        <text x="488" y="770" text-anchor="middle" class="tiny">không chặn Detail/HSMT</text>
+        <text x="488" y="788" text-anchor="middle" class="tiny">ghi contractor-result raw.ndjson</text>
+
+        <rect x="660" y="664" width="255" height="142" class="box worker"></rect>
+        <text x="788" y="692" text-anchor="middle" class="title">Ho-so Worker</text>
+        <text x="788" y="714" text-anchor="middle" class="sub">Luồng 4</text>
+        <text x="788" y="734" text-anchor="middle" class="tiny">consume hoso-tasks</text>
+        <text x="788" y="752" text-anchor="middle" class="tiny">list 10 request, delay 100ms</text>
+        <text x="788" y="770" text-anchor="middle" class="tiny">detail 10 request, delay 100ms</text>
+        <text x="788" y="788" text-anchor="middle" class="tiny">ghi Contract PO gzip + ndjson</text>
+
+        <rect x="960" y="664" width="255" height="142" class="box worker"></rect>
+        <text x="1088" y="692" text-anchor="middle" class="title">HSMT Worker</text>
+        <text x="1088" y="714" text-anchor="middle" class="sub">Luồng 5</text>
+        <text x="1088" y="734" text-anchor="middle" class="tiny">consume hsmt batch từ Luồng 3.1</text>
+        <text x="1088" y="752" text-anchor="middle" class="tiny">2 request/group, delay 300ms</text>
+        <text x="1088" y="770" text-anchor="middle" class="tiny">prefetch 1 để không vượt cấu hình HSMT</text>
+        <text x="1088" y="788" text-anchor="middle" class="tiny">ghi HSMT gzip + ndjson</text>
+
+        <path d="M760 494 C610 590, 280 590, 188 664" class="arrow"></path>
+        <path d="M840 494 C735 585, 555 590, 488 664" class="arrow"></path>
+        <path d="M905 494 C880 580, 815 590, 788 664" class="arrow"></path>
+        <path d="M315 735 C520 610, 900 610, 1088 664" class="arrow"></path>
+        <text x="232" y="626" class="label">detail-tasks</text>
+        <text x="510" y="626" class="label">contractor-result-tasks</text>
+        <text x="785" y="626" class="label">hoso-tasks</text>
+        <text x="692" y="626" class="label">hsmt batch</text>
+
+        <rect x="110" y="840" width="1060" height="38" class="box data"></rect>
+        <text x="640" y="864" text-anchor="middle" class="sub">Mọi worker đọc token từ Redis, dùng proxy/delay/concurrency trong .env, giữ .gz gốc và ghi record .ndjson.</text>
+        <path d="M188 806 V840" class="arrow"></path>
+        <path d="M488 806 V840" class="arrow"></path>
+        <path d="M788 806 V840" class="arrow"></path>
+        <path d="M1088 806 V840" class="arrow"></path>
+
+        <rect x="30" y="928" width="1220" height="206" class="lane"></rect>
+        <text x="52" y="956" class="lane-title">3. Các bước offline/sau crawl gzip</text>
+
+        <rect x="80" y="1000" width="220" height="92" class="box service"></rect>
+        <text x="190" y="1028" text-anchor="middle" class="title">Hoso Extract</text>
+        <text x="190" y="1050" text-anchor="middle" class="sub">Luồng 4.1</text>
+        <text x="190" y="1070" text-anchor="middle" class="tiny">scan:gzip:hoso:extract</text>
+
+        <rect x="365" y="1000" width="220" height="92" class="box service"></rect>
+        <text x="475" y="1028" text-anchor="middle" class="title">HSMT Extract</text>
+        <text x="475" y="1050" text-anchor="middle" class="sub">Luồng 5.1</text>
+        <text x="475" y="1070" text-anchor="middle" class="tiny">scan:gzip:hsmt:extract</text>
+
+        <rect x="650" y="1000" width="220" height="92" class="box service"></rect>
+        <text x="760" y="1028" text-anchor="middle" class="title">HSMT Files</text>
+        <text x="760" y="1050" text-anchor="middle" class="sub">Luồng 5.2</text>
+        <text x="760" y="1070" text-anchor="middle" class="tiny">scan:gzip:hsmt:files</text>
+
+        <rect x="935" y="1000" width="250" height="92" class="box warn"></rect>
+        <text x="1060" y="1028" text-anchor="middle" class="title">Mapping + DB</text>
+        <text x="1060" y="1050" text-anchor="middle" class="sub">Luồng 6 / 7 / 8</text>
+        <text x="1060" y="1070" text-anchor="middle" class="tiny">map trong DB import, setup DB, import DB</text>
+
+        <path d="M640 878 C530 940, 300 945, 190 1000" class="arrow"></path>
+        <path d="M640 878 C585 940, 530 950, 475 1000" class="arrow"></path>
+        <path d="M475 1092 H650" class="arrow"></path>
+        <path d="M870 1046 H935" class="arrow dash"></path>
+      </svg>
+    </section>
+
+    <section class="grid-2" aria-label="Chi tiết luồng">
+      <article class="section">
+        <h3>Luồng chính từ 1 đến 8</h3>
+        <table>
+          <thead>
+            <tr><th>Luồng</th><th>Vai trò</th><th>Lệnh/script</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>1</td><td>Lấy token/cookie, ghi Redis + file fallback.</td><td><code>auth:token:redis</code></td></tr>
+            <tr><td>2</td><td>Tải smart-search gzip theo batch page, lọc record mới/cập nhật, publish task.</td><td><code>stream:bulk</code></td></tr>
+            <tr><td>3.1</td><td>Tải detail gzip, gom batch detail-ready sang HSMT.</td><td><code>stream:worker:detail</code></td></tr>
+            <tr><td>3.2</td><td>Tải contractor-result gzip riêng, không chặn HSMT.</td><td><code>stream:worker:contractor-result</code></td></tr>
+            <tr><td>4</td><td>Tải Contract PO list/detail.</td><td><code>stream:worker:hoso</code></td></tr>
+            <tr><td>5</td><td>Tải HSMT gzip từ batch của Luồng 3.1.</td><td><code>stream:worker:hsmt</code></td></tr>
+            <tr><td>5.1</td><td>Giải nén HSMT gzip offline.</td><td><code>scan:gzip:hsmt:extract</code></td></tr>
+            <tr><td>5.2</td><td>Lọc và tải file yêu cầu kỹ thuật bằng fileId.</td><td><code>scan:gzip:hsmt:files</code></td></tr>
+            <tr><td>6</td><td>Mapper nghiệp vụ chạy trong DB import, đọc NDJSON crawl và chọn cột cần.</td><td><code>internal mapper</code></td></tr>
+            <tr><td>7</td><td>Setup database/schema.</td><td><code>db:setup</code></td></tr>
+            <tr><td>8</td><td>Import DB trực tiếp từ NDJSON crawl/raw; mapper chỉ lấy cột DB cần.</td><td><code>db:import:*</code></td></tr>
+          </tbody>
+        </table>
+      </article>
+
+      <article class="section">
+        <h3>Cấu hình tốc độ chính</h3>
+        <table>
+          <thead>
+            <tr><th>Luồng</th><th>Concurrency</th><th>Delay</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>2 smart-search</td><td><code>CONCURRENCY=10</code></td><td>không có delay riêng</td></tr>
+            <tr><td>3.1 detail</td><td><code>3 nhóm x 3 request</code></td><td><code>DETAIL_REQUEST_DELAY_MS=150</code></td></tr>
+            <tr><td>3.2 contractor-result</td><td><code>3 nhóm x 3 request</code></td><td><code>DETAIL_REQUEST_DELAY_MS=150</code></td></tr>
+            <tr><td>4 Contract PO list</td><td><code>10 request</code></td><td><code>100ms</code></td></tr>
+            <tr><td>4 Contract PO detail</td><td><code>10 request</code></td><td><code>100ms</code></td></tr>
+            <tr><td>5 HSMT</td><td><code>2 request/group</code></td><td><code>300ms</code></td></tr>
+            <tr><td>5.2 file download</td><td><code>2 request</code></td><td><code>200ms</code></td></tr>
+          </tbody>
+        </table>
+      </article>
+    </section>
+
+    <section class="section" aria-label="Luồng 2 incremental">
+      <h3>Luồng 2 phát hiện record mới/cập nhật</h3>
+      <table>
+        <thead>
+          <tr><th>Tín hiệu</th><th>Field dùng</th><th>Cách xử lý</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Khóa record</td>
+            <td><code>id</code> hoặc <code>notifyId</code></td>
+            <td>Nếu chưa có trong <code>filtered.ndjson</code> thì coi là record mới và publish sang Luồng 3.1/3.2/4.</td>
+          </tr>
+          <tr>
+            <td>Version nguồn</td>
+            <td><code>notifyVersion</code> -> <code>sourceChangeVersion</code></td>
+            <td>Cùng key nhưng version lớn hơn thì coi là record cập nhật, ghi đè bản cũ trong output cuối.</td>
+          </tr>
+          <tr>
+            <td>Thời gian cập nhật</td>
+            <td><code>publicDateKqlcnt</code>, <code>publicDateKqmt</code>, <code>decisionDate</code>, <code>publicDate</code>, <code>originalPublicDate</code></td>
+            <td>Lấy mốc mới nhất thành <code>sourceUpdatedAt</code>; nếu mới hơn bản đã lưu thì publish lại task.</td>
+          </tr>
+          <tr>
+            <td>Hash nội dung</td>
+            <td><code>sourceChangeHash</code></td>
+            <td>Nếu version/time bằng nhau nhưng nội dung whitelist đổi thì vẫn coi là cập nhật.</td>
+          </tr>
+          <tr>
+            <td>Early exit</td>
+            <td><code>SCAN_EARLY_EXIT_ON_EXISTING=true</code></td>
+            <td>Chỉ dừng sớm khi gặp record đã tồn tại và không thay đổi; record đã cập nhật không bị bỏ qua.</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="section" aria-label="CronJob scheduler">
+      <h3>CronJob / Scheduler</h3>
+      <table>
+        <thead>
+          <tr><th>Hạng mục</th><th>Trạng thái hiện tại</th><th>Ghi chú vận hành</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Scheduler trong topology</td>
+            <td>Có node <code>Scheduler</code> và script thật <code>scheduler:start</code>.</td>
+            <td>Topology hiển thị CronJob ở Luồng 0; scheduler có log riêng và lock chống chạy chồng.</td>
+          </tr>
+          <tr>
+            <td>Cấu hình cron</td>
+            <td><code>SCHEDULER_ENABLED</code>, <code>SCHEDULER_CRON</code>, <code>SCHEDULER_TIMEZONE</code>, <code>SCHEDULER_COMMAND</code>.</td>
+            <td>Mặc định cron là <code>0 1 * * *</code>, tức 01:00 hằng ngày theo giờ Việt Nam.</td>
+          </tr>
+          <tr>
+            <td>Runner thật</td>
+            <td><code>npm run scheduler:start</code> chạy daemon cron; <code>npm run scheduler:run-now</code> chạy một lần ngay.</td>
+            <td>Scheduler gọi command trong <code>SCHEDULER_COMMAND</code>, mặc định <code>npm run pipeline:full</code>.</td>
+          </tr>
+          <tr>
+            <td>CronJob dọn log</td>
+            <td><code>npm run log:cleanup:scheduler</code>; chạy ngay bằng <code>npm run log:cleanup:run-now</code>.</td>
+            <td>Lịch riêng <code>LOG_CLEANUP_CRON=0 3 * * *</code>, mặc định dọn log lúc 03:00 hằng ngày.</td>
+          </tr>
+          <tr>
+            <td>Retention log</td>
+            <td><code>LOG_RETENTION_DAYS=14</code>, <code>LOG_CLEANUP_DRY_RUN=false</code>.</td>
+            <td>Dọn file <code>src/data/log/*.log</code>; nếu bật <code>LOG_CLEANUP_DB_ENABLED=true</code> thì dọn cả bảng log DB.</td>
+          </tr>
+          <tr>
+            <td>Pipeline được hẹn giờ</td>
+            <td><code>pipeline:full</code> chạy các step trong <code>SCHEDULED_PIPELINE_STEPS</code>.</td>
+            <td>Mặc định gồm streaming 1-5, HSMT extract, tải file kỹ thuật, setup DB và import DB trực tiếp từ NDJSON crawl.</td>
+          </tr>
+          <tr>
+            <td>Docker scheduler</td>
+            <td>Có service <code>scheduler-service</code> trong <code>docker-compose.yml</code>.</td>
+            <td>Trong container, streaming dùng <code>pipeline:streaming:local</code> để bật auth/worker/bulk mà không gọi Docker từ trong Docker.</td>
+          </tr>
+          <tr>
+            <td>Chống chạy chồng</td>
+            <td>Lock file: <code>SCHEDULER_LOCK_FILE</code>, stale mặc định <code>86400000ms</code>.</td>
+            <td>Nếu tới lịch mà run cũ chưa xong, scheduler ghi log skipped và không mở phiên mới.</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="section" aria-label="Quy tắc gzip sang NDJSON">
+      <h3>Quy tắc gzip -> NDJSON</h3>
+      <table>
+        <thead>
+          <tr><th>Loại dữ liệu</th><th>Giữ nguyên</th><th>Output crawl chính</th><th>Ghi chú</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Raw response từ API</td>
+            <td><code>.gz</code></td>
+            <td>Không đổi nội dung crawl gốc.</td>
+            <td>Chỉ ghi khi server trả gzip thật.</td>
+          </tr>
+          <tr>
+            <td>Smart-search</td>
+            <td><code>02-smart-search/gzip/*.gz</code></td>
+            <td><code>filtered.ndjson</code>, <code>detail-input/*.ndjson</code></td>
+            <td>Mỗi record là một dòng JSON độc lập; đây là nguồn metadata chính.</td>
+          </tr>
+          <tr>
+            <td>Detail và contractor-result</td>
+            <td><code>03-detail/gzip/**.gz</code></td>
+            <td><code>03-detail/raw/*.ndjson</code>, <code>contractor-result/raw/*.ndjson</code></td>
+            <td>Writer giữ thứ tự record theo input.</td>
+          </tr>
+          <tr>
+            <td>Contract PO</td>
+            <td><code>04-ho-so/**/gzip/*.gz</code></td>
+            <td><code>contract-po-list.*.ndjson</code>, <code>contract-po-detail.*.ndjson</code></td>
+            <td>Import Contract PO mặc định đọc raw NDJSON và normalize trong DB layer.</td>
+          </tr>
+          <tr>
+            <td>HSMT</td>
+            <td><code>05-hsmt/gzip/**/*.gz</code></td>
+            <td><code>05-hsmt/raw/*.ndjson</code>, <code>clean/*.ndjson</code>, <code>extracted/*.ndjson</code></td>
+            <td>Luồng 5.2 đọc extracted NDJSON để lọc fileId.</td>
+          </tr>
+          <tr>
+            <td>Manifest/token/summary</td>
+            <td><code>.json</code></td>
+            <td>Vẫn là JSON object.</td>
+            <td>Không phải dữ liệu record crawl nên không đổi sang NDJSON.</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="section" aria-label="Log và terminal progress">
+      <h3>Log và terminal progress từng luồng</h3>
+      <table>
+        <thead>
+          <tr><th>Luồng</th><th>Terminal khi đang chạy</th><th>Log file</th><th>Mẫu khi thành công</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>1 Auth</td>
+            <td><code>[Luồng 1 auth] capturing token...</code></td>
+            <td><code>auth-token-redis-*.log</code>, <code>auth-token-*.log</code></td>
+            <td><span class="mono">RESULT job result {"status":"success","flow":{"flowNumber":"1","flowName":"Portal auth"},"tokenLength":8,"hasCookie":true,"cookieCount":4,"speed":{"durationMinutes":0.03}}</span></td>
+          </tr>
+          <tr>
+            <td>2 Bulk</td>
+            <td><code>[Luồng 2 bulk] batch=40 pages=80 records=4000 last=78-79</code></td>
+            <td><code>streaming-bulk-publisher-*.log</code></td>
+            <td><span class="mono">RESULT job result {"status":"success","flow":{"flowNumber":"2","flowName":"Smart-search gzip"},"batches":100,"pages":200,"records":9998,"duplicateTasksSkipped":2,"merge":{"newRecords":30,"updatedRecords":5},"detailTasks":9998,"contractorResultTasks":9998,"hosoTasks":9998}</span></td>
+          </tr>
+          <tr>
+            <td>3.1 Detail</td>
+            <td><code>[detail worker] running processed=1000/9998 success=1000 skipped=0 failed=0 hsmtBatches=10</code></td>
+            <td><code>streaming-detail-worker-*.log</code></td>
+            <td><span class="mono">RESULT job result {"status":"success","workerType":"detail","counters":{"processed":9998,"succeeded":9998,"skipped":0,"failed":0,"publishedHsmtTasks":9998,"publishedHsmtBatches":100}}</span></td>
+          </tr>
+          <tr>
+            <td>3.2 Contractor-result</td>
+            <td><code>[contractorResult worker] running processed=1000/9998 success=1000 skipped=0 failed=0</code></td>
+            <td><code>streaming-contractorResult-worker-*.log</code></td>
+            <td><span class="mono">RESULT job result {"status":"success","workerType":"contractorResult","counters":{"processed":9998,"succeeded":9998,"skipped":0,"failed":0}}</span></td>
+          </tr>
+          <tr>
+            <td>4 Ho-so</td>
+            <td><code>[hoso worker] running processed=1000/9998 success=1000 skipped=0 failed=0</code></td>
+            <td><code>streaming-hoso-worker-*.log</code></td>
+            <td><span class="mono">RESULT job result {"status":"success","workerType":"hoso","counters":{"processed":9998,"succeeded":9998,"skipped":0,"failed":0}}</span></td>
+          </tr>
+          <tr>
+            <td>5 HSMT</td>
+            <td><code>[hsmt worker] running processed=1000/9998 success=998 skipped=2 failed=0</code></td>
+            <td><code>streaming-hsmt-worker-*.log</code></td>
+            <td><span class="mono">RESULT job result {"status":"success","workerType":"hsmt","counters":{"processed":9998,"succeeded":9998,"skipped":0,"failed":0}}</span></td>
+          </tr>
+          <tr>
+            <td>5.1 HSMT Extract</td>
+            <td><code>JSON summary khi chạy offline xong</code></td>
+            <td><code>hsmt-extract-offline-*.log</code></td>
+            <td><span class="mono">RESULT job result {"status":"success","extracted":{"detail":1871,"ttc-ldt":8153,"ttc-vk-adb":6},"failed":0}</span></td>
+          </tr>
+          <tr>
+            <td>5.2 HSMT Files</td>
+            <td><code>JSON summary hoặc dry-run summary</code></td>
+            <td><code>hsmt-technical-file-download-*.log</code></td>
+            <td><span class="mono">RESULT job result {"status":"success","matchedFiles":120,"downloaded":120,"skipped":0,"failed":0,"chunks":2}</span></td>
+          </tr>
+          <tr>
+            <td>6/7/8 DB</td>
+            <td><code>summary theo từng command DB</code></td>
+            <td><code>*db*.log nếu command có logger</code></td>
+            <td><span class="mono">RESULT job result {"status":"success","tables":{"ThongTinGoiThau":9998,"ThongTinHangHoa":2500},"inserted":true}</span></td>
+          </tr>
+          <tr>
+            <td>0.1 Log cleanup</td>
+            <td><code>[LogCleanup] retentionDays=14 dryRun=false</code></td>
+            <td><code>log-cleanup-*.log</code></td>
+            <td><span class="mono">RESULT job result {"status":"success","flow":{"flowNumber":"0.1","flowName":"Log retention cleanup"},"deletedFileCount":24,"deletedDbRunRows":10,"deletedDbStepRows":120}</span></td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h3 class="subheading">Log và terminal progress khi lỗi/retry</h3>
+      <table>
+        <thead>
+          <tr><th>Luồng</th><th>Tình huống lỗi</th><th>Terminal một dòng</th><th>Log file bền vững</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>1 Auth</td>
+            <td>Không capture được token hoặc Redis ghi lỗi.</td>
+            <td><code>[Luồng 1 auth] failed Auth token capture returned empty token</code></td>
+            <td><span class="mono">ERROR auth token redis failed {"status":"failed","flow":{"flowNumber":"1","flowName":"Portal auth"},"message":"Auth token capture returned empty token"}</span></td>
+          </tr>
+          <tr>
+            <td>2 Bulk</td>
+            <td>Smart-search page lỗi sau retry hoặc response không đúng dạng.</td>
+            <td><code>[Luồng 2 bulk] failed smart-search page 120 failed with status 500</code></td>
+            <td><span class="mono">ERROR streaming bulk publisher failed {"status":"failed","page":120,"message":"smart-search page 120 failed with status 500"}</span></td>
+          </tr>
+          <tr>
+            <td>3.1 Detail</td>
+            <td>Endpoint detail bị 500/timeout, task còn retry.</td>
+            <td><code>[detail worker] retryable processed=510/9998 success=509 skipped=0 failed=0 hsmtBatches=5</code></td>
+            <td><span class="mono">WARN streaming worker task retry {"workerType":"detail","notifyNo":"IB2600250315","attempt":2,"nextRetryMs":30000,"message":"detail failed with status 500"}</span></td>
+          </tr>
+          <tr>
+            <td>3.1 Detail</td>
+            <td>Task detail fail sau max attempt.</td>
+            <td><code>[detail worker] failure-counted processed=511/9998 success=509 skipped=0 failed=1 hsmtBatches=5</code></td>
+            <td><span class="mono">ERROR streaming worker task failed {"workerType":"detail","notifyNo":"IB2600250315","attempt":3,"message":"detail failed with status 500"}</span></td>
+          </tr>
+          <tr>
+            <td>3.2 Contractor-result</td>
+            <td>Contractor-result bị timeout/retry.</td>
+            <td><code>[contractorResult worker] retryable processed=420/9998 success=419 skipped=0 failed=0</code></td>
+            <td><span class="mono">WARN streaming worker task retry {"workerType":"contractorResult","notifyNo":"IB2600109157","attempt":1,"nextRetryMs":30000,"message":"request timeout"}</span></td>
+          </tr>
+          <tr>
+            <td>4 Ho-so</td>
+            <td>Contract PO list/detail không có dữ liệu hoặc lỗi mạng.</td>
+            <td><code>[hoso worker] retryable processed=300/9998 success=299 skipped=0 failed=0</code></td>
+            <td><span class="mono">WARN streaming worker task retry {"workerType":"hoso","notifyNo":"IB2600110480","attempt":1,"nextRetryMs":30000,"message":"list-contract-for-po failed with ECONNRESET"}</span></td>
+          </tr>
+          <tr>
+            <td>5 HSMT</td>
+            <td>HSMT response không phải gzip hoặc endpoint trả 500.</td>
+            <td><code>[hsmt worker] retryable processed=180/9998 success=178 skipped=1 failed=0</code></td>
+            <td><span class="mono">WARN streaming worker task retry {"workerType":"hsmt","notifyNo":"IB2600125125","attempt":2,"nextRetryMs":30000,"message":"hsmt failed with non-gzip response"}</span></td>
+          </tr>
+          <tr>
+            <td>5.1 Extract</td>
+            <td>Gzip lỗi, file hỏng hoặc JSON parse lỗi.</td>
+            <td><code>{"status":"failed","failed":1,"message":"invalid gzip data"}</code></td>
+            <td><span class="mono">ERROR hsmt extract failed {"file":"IB2600125125.gz","message":"invalid gzip data","failed":1}</span></td>
+          </tr>
+          <tr>
+            <td>5.2 Files</td>
+            <td>File yêu cầu kỹ thuật có fileId nhưng download lỗi.</td>
+            <td><code>{"status":"partial","matchedFiles":120,"downloaded":118,"failed":2}</code></td>
+            <td><span class="mono">WARN hsmt technical file download failed {"fileId":"fa4c5569-d7c0-4336-835b-cc2eb290bf80","notifyNo":"IB2600109157","message":"download failed with status 404"}</span></td>
+          </tr>
+          <tr>
+            <td>6/7/8 DB</td>
+            <td>Lỗi schema, FK, duplicate hoặc SQL Server không kết nối.</td>
+            <td><code>{"status":"failed","table":"ThongTinGoiThau","message":"FK constraint failed"}</code></td>
+            <td><span class="mono">ERROR db import failed {"status":"failed","table":"ThongTinGoiThau","message":"FK constraint failed","transactionRolledBack":true}</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="grid-2" aria-label="Logic lỗi và thành công">
+      <article class="section">
+        <h3>Logic khi chạy thành công</h3>
+        <table>
+          <thead><tr><th>Điểm kiểm tra</th><th>Điều kiện thành công</th><th>Hành động tiếp theo</th></tr></thead>
+          <tbody>
+            <tr><td>Auth</td><td>Có token/cookie, ghi Redis thành công.</td><td>Bulk và worker đọc token dùng chung.</td></tr>
+            <tr><td>Bulk</td><td>Tải đủ page hoặc dừng sớm hợp lệ, tạo <code>filtered.ndjson</code>.</td><td>Publish task mới/cập nhật và gửi <code>done</code> cho 3.1/3.2/4.</td></tr>
+            <tr><td>Detail</td><td>Task detail không failed, gzip hợp lệ.</td><td>Ghi <code>03-detail/raw/*.ndjson</code> và gom batch detail-ready sang HSMT.</td></tr>
+            <tr><td>Contractor-result</td><td>Task contractor-result không failed.</td><td>Ghi <code>contractor-result/raw/*.ndjson</code> để mapper ưu tiên dữ liệu nhà thầu/kết quả.</td></tr>
+            <tr><td>Ho-so</td><td>List/detail Contract PO retry hết và không còn failed.</td><td>Ghi list/detail <code>.ndjson</code>.</td></tr>
+            <tr><td>HSMT</td><td>Batch xử lý đủ record, failed=0.</td><td>Ghi HSMT gzip và <code>raw/clean/extracted .ndjson</code>.</td></tr>
+            <tr><td>DB</td><td>NDJSON crawl đọc được, schema tồn tại, insert không lỗi FK.</td><td>Hoàn tất import trực tiếp từ crawl/raw.</td></tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="section">
+        <h3>Logic khi gặp lỗi</h3>
+        <table>
+          <thead><tr><th>Lỗi</th><th>Cách xử lý</th><th>Kết quả log</th></tr></thead>
+          <tbody>
+            <tr><td>Redis chưa có token</td><td>Worker fallback về file token nếu đọc Redis lỗi.</td><td><code>WARN Cannot read runtime token...</code></td></tr>
+            <tr><td>HTTP timeout/ECONNRESET</td><td>Đánh dấu retryable, chờ <code>RETRY_DELAY_MS=30000</code>, thử lại.</td><td><code>WARN ... retry</code></td></tr>
+            <tr><td>Nhiều tín hiệu block/network</td><td>Cooldown theo cấu hình từng luồng.</td><td><code>cooling down...</code></td></tr>
+            <tr><td>Response không phải gzip</td><td>Không tự nén giả, đánh dấu lỗi để retry/fail đúng.</td><td><code>failed with non-gzip response</code></td></tr>
+            <tr><td>Task fail sau max attempt</td><td>Ghi failed counter, worker vẫn ack message để không kẹt queue.</td><td><code>ERROR streaming worker task failed</code></td></tr>
+            <tr><td>Nhận <code>done</code> sớm</td><td>Worker không thoát ngay, đợi <code>processed >= expectedTasks</code>.</td><td><code>INFO streaming worker received done</code></td></tr>
+            <tr><td>DB thiếu FK/identity</td><td>Import dừng trong transaction, ghi lỗi cụ thể bảng/cột.</td><td><code>status=failed</code> kèm message.</td></tr>
+          </tbody>
+        </table>
+      </article>
+    </section>
+
+    <section class="section" aria-label="Cấu trúc database">
+      <h3>Cấu trúc database đích</h3>
+      <table>
+        <thead><tr><th>Nhóm</th><th>Bảng</th><th>Khóa chính / cột chính</th><th>Quan hệ chính</th></tr></thead>
+        <tbody>
+          <tr><td>Dimension</td><td><code>ChuDauTu</code></td><td><code>chuDauTuId</code>, <code>MaChuDauTu</code>, <code>TenChuDauTu</code></td><td>Được tham chiếu bởi <code>ThongTinGoiThau.chuDauTuId</code>.</td></tr>
+          <tr><td>Dimension</td><td><code>BenMoiThau</code></td><td><code>benMoiThauId</code>, <code>MaBenMoiThau</code>, <code>TenBenMoiThau</code></td><td>Được tham chiếu bởi <code>ThongTinGoiThau.benMoiThauId</code>.</td></tr>
+          <tr><td>Dimension</td><td><code>NhaThau</code></td><td><code>nhaThauId</code>, <code>MaDinhDanh</code>, <code>TenNhaThau</code></td><td>Được tham chiếu bởi <code>ThongTinGoiThau.nhaThauId</code>.</td></tr>
+          <tr><td>Gói thầu</td><td><code>ThongTinGoiThau</code></td><td><code>goiThauId</code>, mã/tên/gía/lĩnh vực/phương thức</td><td>Bảng trung tâm cho <code>DiaDiem</code>, <code>ThongBaoMoiThau</code>, <code>KetQua*</code>, <code>ThongTinChuYeuHopDong</code>.</td></tr>
+          <tr><td>Thông báo</td><td><code>ThongBaoMoiThau</code></td><td><code>tbmtId</code>, <code>goiThauId</code></td><td>Cha của <code>ThongTinChung</code> và <code>HoSoMoiThau</code>.</td></tr>
+          <tr><td>Thông tin chung</td><td><code>ThongTinChung</code></td><td><code>ttChungId</code>, <code>tbmtId</code></td><td>Cha của <code>ThongTinCoBan</code>, <code>ThongTinDuThau</code>, <code>ThongTinHangHoa</code>, <code>ThongTinChaoGia</code>.</td></tr>
+          <tr><td>Thông tin chung</td><td><code>ThongTinCoBan</code>, <code>ThongTinChungKHLCNT</code>, <code>ThongTinDuThau</code>, <code>ThongTinQuyetDinhPheDuyet</code></td><td>Các identity riêng, unique theo <code>ttChungId</code> khi cần.</td><td>FK về <code>ThongTinChung.ttChungId</code>.</td></tr>
+          <tr><td>Chào giá/lô</td><td><code>LoThau</code>, <code>ThongTinChaoGia</code></td><td><code>loThauId</code>, <code>ttChaoGiaId</code></td><td><code>ThongTinChaoGia</code> FK về <code>ThongTinChung</code> và <code>LoThau</code>.</td></tr>
+          <tr><td>Hàng hóa</td><td><code>ThongTinHangHoa</code></td><td><code>hangHoaId</code>, tên hàng, thông số kỹ thuật, khối lượng</td><td>FK về <code>ThongTinChung.ttChungId</code>.</td></tr>
+          <tr><td>Kết quả</td><td><code>KetQuaChaoGiaTrucTuyen</code>, <code>KetQuaLuaChonNhaThau</code></td><td>Các identity riêng, giá dự thầu/trúng thầu/thời gian</td><td>FK về <code>ThongTinGoiThau.goiThauId</code>.</td></tr>
+          <tr><td>Hồ sơ/HSMT</td><td><code>HoSoMoiThau</code></td><td><code>hsmtId</code>, <code>tbmtId</code>, yêu cầu kỹ thuật, file tài liệu</td><td>FK về <code>ThongBaoMoiThau.tbmtId</code>.</td></tr>
+          <tr><td>Hợp đồng</td><td><code>ThongTinChuYeuHopDong</code>, <code>ThongTinChiTietHopDong</code></td><td><code>hopDongId</code>, <code>ctHopDongId</code>, số hiệu, ngày ký, giá trước/sau thuế</td><td>Hợp đồng chính FK về gói thầu; chi tiết FK về hợp đồng chính.</td></tr>
+          <tr><td>Địa điểm</td><td><code>DiaDiem</code></td><td><code>diaDiemId</code>, tỉnh/huyện/xã</td><td>FK về <code>ThongTinGoiThau.goiThauId</code>.</td></tr>
+          <tr><td>Observability</td><td><code>PipelineRunLog</code>, <code>PipelineStepLog</code>, <code>PipelineLogCleanup</code></td><td><code>runLogId</code>, <code>stepLogId</code>, <code>cleanupId</code></td><td>Ghi kết quả job, event log và audit các lần dọn log định kỳ.</td></tr>
+        </tbody>
+      </table>
+
+      <h3 class="subheading">Diagram quan hệ chính</h3>
+      <div class="db-canvas" aria-label="Database relationship diagram">
+        <svg class="db-svg" viewBox="0 0 1280 760" role="img" aria-labelledby="db-title db-desc">
+          <title id="db-title">Database relationship diagram</title>
+          <desc id="db-desc">Sơ đồ quan hệ một chiều theo khóa ngoại giữa các bảng nghiệp vụ.</desc>
+          <defs>
+            <marker id="db-arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
+              <path d="M0,0 L0,6 L9,3 z" fill="#53657d"></path>
+            </marker>
+          </defs>
+
+          <g transform="translate(0,-70)">
+          <rect x="50" y="115" width="190" height="64" class="db-node db-dim"></rect>
+          <text x="145" y="140" text-anchor="middle" class="db-title">ChuDauTu</text>
+          <text x="145" y="160" text-anchor="middle" class="db-field">PK chuDauTuId</text>
+
+          <rect x="50" y="215" width="190" height="64" class="db-node db-dim"></rect>
+          <text x="145" y="240" text-anchor="middle" class="db-title">BenMoiThau</text>
+          <text x="145" y="260" text-anchor="middle" class="db-field">PK benMoiThauId</text>
+
+          <rect x="50" y="315" width="190" height="64" class="db-node db-dim"></rect>
+          <text x="145" y="340" text-anchor="middle" class="db-title">NhaThau</text>
+          <text x="145" y="360" text-anchor="middle" class="db-field">PK nhaThauId</text>
+
+          <rect x="875" y="580" width="190" height="64" class="db-node db-child"></rect>
+          <text x="970" y="605" text-anchor="middle" class="db-title">LoThau</text>
+          <text x="970" y="625" text-anchor="middle" class="db-field">PK loThauId</text>
+
+          <rect x="310" y="205" width="220" height="100" class="db-node db-core"></rect>
+          <text x="420" y="232" text-anchor="middle" class="db-title">ThongTinGoiThau</text>
+          <text x="420" y="254" text-anchor="middle" class="db-field">PK goiThauId</text>
+          <text x="420" y="274" text-anchor="middle" class="db-field">FK chuDauTuId, benMoiThauId</text>
+          <text x="420" y="292" text-anchor="middle" class="db-field">FK nhaThauId</text>
+
+          <rect x="590" y="140" width="220" height="82" class="db-node db-core"></rect>
+          <text x="700" y="168" text-anchor="middle" class="db-title">ThongBaoMoiThau</text>
+          <text x="700" y="190" text-anchor="middle" class="db-field">PK tbmtId</text>
+          <text x="700" y="208" text-anchor="middle" class="db-field">FK goiThauId</text>
+
+          <rect x="875" y="140" width="220" height="82" class="db-node db-core"></rect>
+          <text x="985" y="168" text-anchor="middle" class="db-title">ThongTinChung</text>
+          <text x="985" y="190" text-anchor="middle" class="db-field">PK ttChungId</text>
+          <text x="985" y="208" text-anchor="middle" class="db-field">FK tbmtId</text>
+
+          <rect x="875" y="255" width="220" height="70" class="db-node db-child"></rect>
+          <text x="985" y="282" text-anchor="middle" class="db-title">HoSoMoiThau</text>
+          <text x="985" y="304" text-anchor="middle" class="db-field">FK tbmtId</text>
+
+          <rect x="590" y="270" width="220" height="70" class="db-node db-child"></rect>
+          <text x="700" y="297" text-anchor="middle" class="db-title">DiaDiem</text>
+          <text x="700" y="319" text-anchor="middle" class="db-field">FK goiThauId</text>
+
+          <rect x="590" y="380" width="220" height="70" class="db-node db-result"></rect>
+          <text x="700" y="407" text-anchor="middle" class="db-title">KetQuaChaoGiaTrucTuyen</text>
+          <text x="700" y="429" text-anchor="middle" class="db-field">FK goiThauId</text>
+
+          <rect x="590" y="490" width="220" height="70" class="db-node db-result"></rect>
+          <text x="700" y="517" text-anchor="middle" class="db-title">KetQuaLuaChonNhaThau</text>
+          <text x="700" y="539" text-anchor="middle" class="db-field">FK goiThauId</text>
+
+          <rect x="590" y="600" width="220" height="82" class="db-node db-contract"></rect>
+          <text x="700" y="628" text-anchor="middle" class="db-title">ThongTinChuYeuHopDong</text>
+          <text x="700" y="650" text-anchor="middle" class="db-field">PK hopDongId</text>
+          <text x="700" y="668" text-anchor="middle" class="db-field">FK goiThauId</text>
+
+          <rect x="875" y="670" width="220" height="64" class="db-node db-contract"></rect>
+          <text x="985" y="695" text-anchor="middle" class="db-title">ThongTinChiTietHopDong</text>
+          <text x="985" y="715" text-anchor="middle" class="db-field">FK hopDongId</text>
+
+          <rect x="50" y="500" width="190" height="64" class="db-node db-result"></rect>
+          <text x="145" y="525" text-anchor="middle" class="db-title">PipelineRunLog</text>
+          <text x="145" y="545" text-anchor="middle" class="db-field">PK runLogId</text>
+
+          <rect x="50" y="600" width="190" height="64" class="db-node db-result"></rect>
+          <text x="145" y="625" text-anchor="middle" class="db-title">PipelineStepLog</text>
+          <text x="145" y="645" text-anchor="middle" class="db-field">FK runLogId</text>
+
+          <rect x="310" y="600" width="190" height="64" class="db-node db-result"></rect>
+          <text x="405" y="625" text-anchor="middle" class="db-title">PipelineLogCleanup</text>
+          <text x="405" y="645" text-anchor="middle" class="db-field">PK cleanupId</text>
+
+          <rect x="1135" y="90" width="110" height="54" class="db-node db-child"></rect>
+          <text x="1190" y="112" text-anchor="middle" class="db-title">ThongTinCoBan</text>
+          <text x="1190" y="130" text-anchor="middle" class="db-field">FK ttChungId</text>
+
+          <rect x="1135" y="170" width="110" height="54" class="db-node db-child"></rect>
+          <text x="1190" y="192" text-anchor="middle" class="db-title">KHLCNT</text>
+          <text x="1190" y="210" text-anchor="middle" class="db-field">FK ttChungId</text>
+
+          <rect x="1135" y="250" width="110" height="54" class="db-node db-child"></rect>
+          <text x="1190" y="272" text-anchor="middle" class="db-title">ThongTinDuThau</text>
+          <text x="1190" y="290" text-anchor="middle" class="db-field">FK ttChungId</text>
+
+          <rect x="1135" y="330" width="110" height="54" class="db-node db-child"></rect>
+          <text x="1190" y="352" text-anchor="middle" class="db-title">HangHoa</text>
+          <text x="1190" y="370" text-anchor="middle" class="db-field">FK ttChungId</text>
+
+          <rect x="1135" y="410" width="110" height="64" class="db-node db-child"></rect>
+          <text x="1190" y="432" text-anchor="middle" class="db-title">ThongTinChaoGia</text>
+          <text x="1190" y="450" text-anchor="middle" class="db-field">FK ttChungId</text>
+          <text x="1190" y="466" text-anchor="middle" class="db-field">FK loThauId</text>
+
+          <rect x="1135" y="490" width="110" height="54" class="db-node db-child"></rect>
+          <text x="1190" y="512" text-anchor="middle" class="db-title">QuyetDinhPD</text>
+          <text x="1190" y="530" text-anchor="middle" class="db-field">FK ttChungId</text>
+
+          <path d="M240 147 H268 V226 H310" class="db-arrow-soft"></path>
+          <path d="M240 247 H310" class="db-arrow-soft"></path>
+          <path d="M240 347 H282 V292 H310" class="db-arrow-soft"></path>
+          <text x="276" y="216" class="db-label">FK</text>
+
+          <path d="M530 232 H548 V181 H590" class="db-arrow"></path>
+          <text x="548" y="170" class="db-label">1 -> N</text>
+          <path d="M530 252 H558 V305 H590" class="db-arrow"></path>
+          <path d="M530 270 H568 V415 H590" class="db-arrow"></path>
+          <path d="M530 288 H578 V525 H590" class="db-arrow"></path>
+          <path d="M530 303 H588 V641 H590" class="db-arrow"></path>
+
+          <path d="M810 181 H875" class="db-arrow"></path>
+          <text x="828" y="170" class="db-label">1 -> 1/N</text>
+          <path d="M810 205 H842 V290 H875" class="db-arrow"></path>
+
+          <path d="M1095 162 H1102 V117 H1135" class="db-arrow"></path>
+          <path d="M1095 174 H1108 V197 H1135" class="db-arrow"></path>
+          <path d="M1095 186 H1114 V277 H1135" class="db-arrow"></path>
+          <path d="M1095 198 H1120 V357 H1135" class="db-arrow"></path>
+          <path d="M1095 210 H1126 V442 H1135" class="db-arrow"></path>
+          <path d="M1095 222 H1132 V517 H1135" class="db-arrow"></path>
+          <text x="1102" y="248" class="db-label">1 -> N</text>
+
+          <path d="M1065 612 H1104 V466 H1135" class="db-arrow-soft"></path>
+          <text x="1074" y="596" class="db-label">1 -> N</text>
+
+          <path d="M810 641 H850 V702 H875" class="db-arrow"></path>
+          <text x="828" y="630" class="db-label">1 -> N</text>
+
+          <path d="M145 564 V600" class="db-arrow-soft"></path>
+          <text x="154" y="584" class="db-label">1 -> N</text>
+          </g>
+        </svg>
+      </div>
+
+      <h3 class="subheading">Cột và mô tả bảng</h3>
+      <table>
+        <thead><tr><th>Bảng</th><th>Cột DB chính</th><th>Trường mapping nguồn</th><th>Mô tả</th></tr></thead>
+        <tbody>
+          <tr><td><code>ChuDauTu</code></td><td><code>chuDauTuId</code>, <code>MaChuDauTu</code>, <code>TenChuDauTu</code></td><td><code>investorCode</code> -> <code>MaChuDauTu</code>; <code>investorName</code> -> <code>TenChuDauTu</code>.</td><td>Danh mục chủ đầu tư, dùng để chuẩn hóa thông tin gói thầu.</td></tr>
+          <tr><td><code>BenMoiThau</code></td><td><code>benMoiThauId</code>, <code>MaBenMoiThau</code>, <code>TenBenMoiThau</code></td><td><code>procuringEntityCode</code> -> <code>MaBenMoiThau</code>; <code>procuringEntityName</code> -> <code>TenBenMoiThau</code>.</td><td>Danh mục bên mời thầu.</td></tr>
+          <tr><td><code>NhaThau</code></td><td><code>nhaThauId</code>, <code>MaDinhDanh</code>, <code>TenNhaThau</code></td><td><code>contractorCode</code>/<code>winningCode</code> -> <code>MaDinhDanh</code>; <code>contractorName</code>/<code>winningContractorName</code> -> <code>TenNhaThau</code>.</td><td>Danh mục nhà thầu từ detail, contractor-result và Contract PO.</td></tr>
+          <tr><td><code>ThongTinGoiThau</code></td><td><code>goiThauId</code>, <code>chuDauTuId</code>, <code>benMoiThauId</code>, <code>nhaThauId</code>, <code>QuyTrinhApDung</code>, <code>MaGoiThau</code>, <code>TenGoiThau</code>, <code>ChiTietNguonVon</code>, <code>LinhVucDauThau</code>, <code>HinhThucLCNT</code>, <code>LoaiHopDong</code>, <code>GiaDuToanGT</code>, <code>GiaGT</code>, <code>GiaGTDD</code>, <code>TrongNuocHoacNgoaiNuoc</code>, <code>PhuongThucLCNT</code>, <code>ThoiGianThucHienGT</code>, <code>GTCoNhieuPhanLo</code></td><td><code>id</code>/<code>notifyId</code> -> <code>goiThauId</code>; <code>processApply</code>, <code>bidNo</code>, <code>bidName</code>, <code>capitalDetail</code>, <code>investField</code>, <code>bidForm</code>, <code>contractType</code>/<code>ctype</code>, <code>bidEstimatePrice</code>/<code>bidPrice</code>, <code>isDomestic</code>, <code>bidMode</code>, <code>timeBidding</code>/<code>cperiod</code>, <code>isMultiLot</code>.</td><td>Bảng trung tâm của gói thầu, nhận dữ liệu từ smart-search/detail.</td></tr>
+          <tr><td><code>ThongBaoMoiThau</code></td><td><code>tbmtId</code>, <code>goiThauId</code></td><td><code>notifyId</code>/<code>notifyNo</code> -> <code>tbmtId</code>; <code>goiThauId</code> lấy từ record gói thầu đã map.</td><td>Thông báo mời thầu, nối gói thầu với thông tin chung và HSMT.</td></tr>
+          <tr><td><code>ThongTinChung</code></td><td><code>ttChungId</code>, <code>tbmtId</code></td><td>Sinh identity trong DB; FK <code>tbmtId</code> lấy từ <code>ThongBaoMoiThau</code>.</td><td>Nút cha cho các bảng con theo thông báo mời thầu.</td></tr>
+          <tr><td><code>ThongTinCoBan</code></td><td><code>ttcbId</code>, <code>ttChungId</code>, <code>MaTBMT</code>, <code>NgayDangTaiThau</code></td><td><code>notifyNo</code> -> <code>MaTBMT</code>; <code>originalPublicDate</code>/<code>publicDate</code> -> <code>NgayDangTaiThau</code>.</td><td>Thông tin cơ bản của thông báo/gói thầu.</td></tr>
+          <tr><td><code>ThongTinChungKHLCNT</code></td><td><code>ttKhlcntId</code>, <code>ttChungId</code>, <code>MaKLCNT</code>, <code>TenKHLCNT</code>, <code>TenDuAn</code>, <code>LoaiKeHoach</code></td><td><code>planNo</code>, <code>planName</code>, <code>projectName</code>/<code>pName</code>, <code>planType</code>.</td><td>Thông tin kế hoạch lựa chọn nhà thầu.</td></tr>
+          <tr><td><code>ThongTinDuThau</code></td><td><code>ttdtId</code>, <code>ttChungId</code>, <code>ThoiDiemDongThau</code>, <code>ThoiDiemMoThau</code>, <code>HieuLucHSMT</code>, <code>SoTienBaoDam</code>, <code>HinhThucBaoDam</code>, <code>HinhThucDT</code></td><td><code>bidCloseDate</code>, <code>bidOpenDate</code>, <code>bidValidityPeriod</code>, <code>bidGuaranteeValue</code>/<code>guaranteeValue</code>, <code>bidGuaranteeForm</code>/<code>guaranteeForm</code>, <code>isInternet</code>.</td><td>Thông tin đóng/mở thầu, hiệu lực và bảo đảm dự thầu.</td></tr>
+          <tr><td><code>LoThau</code></td><td><code>loThauId</code>, <code>MaPhan</code>, <code>TenPhan</code></td><td><code>lotNo</code> -> <code>MaPhan</code>; <code>lotName</code> -> <code>TenPhan</code>.</td><td>Thông tin phần/lô của gói thầu nhiều phần.</td></tr>
+          <tr><td><code>ThongTinChaoGia</code></td><td><code>ttChaoGiaId</code>, <code>ttChungId</code>, <code>loThauId</code>, <code>ThoiDiemBDCG</code>, <code>ThoiDiemKTCG</code>, <code>GiaDuToanPhanLo</code>, <code>GiaTranVND</code>, <code>BuocGiaVND</code></td><td><code>reofferStartDate</code>, <code>reofferEndDate</code>, <code>lotEstimatePrice</code>, <code>ceilingPrice</code>, <code>stepPrice</code>.</td><td>Thông tin chào giá trực tuyến theo thông tin chung/lô thầu.</td></tr>
+          <tr><td><code>ThongTinHangHoa</code></td><td><code>hangHoaId</code>, <code>ttChungId</code>, <code>TenHangHoa</code>, <code>KyMaHieu</code>, <code>NhanHieu</code>, <code>NamSanXuat</code>, <code>XuatXu</code>, <code>HangSanXuat</code>, <code>ThongSoKyThuat</code>, <code>DonViTinh</code>, <code>KhoiLuong</code>, <code>ThoiGianGiaoHangSomNhat</code>, <code>ThoiGianGiaoHangMuonNhat</code>, <code>DiaDiemGiaoHang</code>, <code>YeuCauKhac</code></td><td><code>formValue</code> bảng hàng hóa: <code>name</code>, <code>code</code>, <code>brand</code>, <code>manufactureYear</code>, <code>goodsOrigin</code>, <code>manufacture</code>, <code>specification</code>, <code>uom</code>, <code>qty</code>, <code>earliestDeliveryDate</code>, <code>laterDeliveryDate</code>, <code>projectPlace</code>, <code>otherRequirement</code>.</td><td>Danh sách hàng hóa và thông số kỹ thuật.</td></tr>
+          <tr><td><code>ThongTinQuyetDinhPheDuyet</code></td><td><code>qdpdId</code>, <code>ttChungId</code>, <code>SoQuyetDinhPD</code>, <code>CoQuanBanHanhQD</code>, <code>MaFile</code>, <code>TenFile</code></td><td><code>decisionNo</code>, <code>decisionAgency</code>, <code>decisionFileId</code>, <code>decisionFileName</code>.</td><td>Quyết định phê duyệt và file quyết định.</td></tr>
+          <tr><td><code>DiaDiem</code></td><td><code>diaDiemId</code>, <code>goiThauId</code>, <code>TenQuanHuyen</code>, <code>TenTinhThanh</code>, <code>TenPhuongXa</code></td><td><code>locations[].districtName</code>, <code>locations[].provName</code>, <code>locations[].wardName</code>.</td><td>Địa điểm thực hiện gói thầu.</td></tr>
+          <tr><td><code>KetQuaChaoGiaTrucTuyen</code></td><td><code>kqChaoGiaId</code>, <code>goiThauId</code>, <code>GiaDuThau</code>, <code>GiaDuThauCuoiCung</code>, <code>ThoiGianChaoGiaCuoiCung</code>, <code>SoLanChaoGia</code></td><td><code>bidPrice</code>, <code>bidFinalPrice</code>/<code>reofferPriceFinal</code>, <code>reofferDate</code>, <code>reofferTimes</code>.</td><td>Kết quả chào giá trực tuyến.</td></tr>
+          <tr><td><code>KetQuaLuaChonNhaThau</code></td><td><code>kqId</code>, <code>goiThauId</code>, <code>NgayPD</code>, <code>TrangThaiPD</code>, <code>DonGiaTrungThau</code>, <code>ThanhTien</code></td><td><code>decisionDate</code>, <code>approvalStatus</code>, <code>unitPrice</code>/<code>priceBefore</code>, <code>totalPrice</code>/<code>priceAfter</code>/<code>winningPrice</code>.</td><td>Kết quả lựa chọn nhà thầu.</td></tr>
+          <tr><td><code>HoSoMoiThau</code></td><td><code>hsmtId</code>, <code>tbmtId</code>, <code>Phan2YeuCauKyThuat</code>, <code>MauDuLieu</code>, <code>FileTaiLieu</code></td><td>HSMT <code>chapterCode</code>/<code>formCode</code>/<code>formValue</code>; file list có <code>fileId</code>, <code>fileName</code>, <code>fileType</code>, <code>downloadPath</code>.</td><td>Dữ liệu HSMT và file tài liệu đã lọc từ Luồng 5/5.2.</td></tr>
+          <tr><td><code>ThongTinChuYeuHopDong</code></td><td><code>hopDongId</code>, <code>goiThauId</code>, <code>SoHieuHopDong</code>, <code>NgayKiHopDong</code>, <code>TrangThaihopDong</code></td><td>Contract PO <code>contractCode</code>, <code>contractSignDate</code>, <code>status</code>.</td><td>Thông tin hợp đồng chính từ Contract PO.</td></tr>
+          <tr><td><code>ThongTinChiTietHopDong</code></td><td><code>ctHopDongId</code>, <code>hopDongId</code>, <code>TenHopDong</code>, <code>LoaiHopDong</code>, <code>ThoiGianThucHienGoiThau</code>, <code>ThoiGianThucHienHopDong</code>, <code>NgayHopDongHieuLuc</code>, <code>GiaTruocThue_VNĐ</code>, <code>Thue_VNĐ</code>, <code>GiaSauThue_VNĐ</code></td><td><code>contractName</code>/<code>ctName</code>, <code>contractType</code>, <code>timeBidding</code>, <code>contractPeriodText</code>, <code>contractEffectiveDate</code>, <code>priceBefore</code>, <code>vatPrice</code>, <code>priceAfter</code>/<code>ctPriceAfter</code>.</td><td>Chi tiết hợp đồng, thời gian hiệu lực và giá trị trước/sau thuế.</td></tr>
+          <tr><td><code>PipelineRunLog</code></td><td><code>runLogId</code>, <code>runId</code>, <code>flowNumber</code>, <code>flowName</code>, <code>script</code>, <code>command</code>, <code>status</code>, <code>logFile</code>, <code>startedAt</code>, <code>finishedAt</code>, <code>durationMs</code>, <code>summaryJson</code>, <code>createdAt</code></td><td>Dòng <code>RESULT</code> của job khi bật <code>LOG_DB_ENABLED=true</code>.</td><td>Log tổng hợp từng lần chạy, dùng để truy vết trạng thái job theo luồng.</td></tr>
+          <tr><td><code>PipelineStepLog</code></td><td><code>stepLogId</code>, <code>runLogId</code>, <code>eventTime</code>, <code>level</code>, <code>message</code>, <code>detailJson</code>, <code>logFile</code></td><td>Event chi tiết theo job, FK về <code>PipelineRunLog.runLogId</code>.</td><td>Bảng mở rộng cho log event/step khi cần truy vết sâu trong DB.</td></tr>
+          <tr><td><code>PipelineLogCleanup</code></td><td><code>cleanupId</code>, <code>cleanupRunId</code>, <code>startedAt</code>, <code>finishedAt</code>, <code>retentionDays</code>, <code>cutoffAt</code>, <code>deletedFileCount</code>, <code>deletedDbRunRows</code>, <code>deletedDbStepRows</code>, <code>deletedDbCleanupRows</code>, <code>status</code>, <code>errorMessage</code>, <code>createdAt</code></td><td>Kết quả <code>log:cleanup</code> khi bật <code>LOG_CLEANUP_DB_ENABLED=true</code>.</td><td>Audit các lần dọn log, giúp biết cron đã xóa bao nhiêu file/row.</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="section" aria-label="Ghi chú vận hành">
+      <h3>Ghi chú vận hành</h3>
+      <ul>
+        <li><code>services:streaming</code> là đường Docker chính cho crawl gzip streaming.</li>
+        <li>Các script <code>scan:gzip:*</code> vẫn giữ để chạy local, recovery offline, extract và tải file kỹ thuật.</li>
+        <li>Các lệnh DB không chạy trong crawl gzip; chỉ chạy khi cần map/setup/import.</li>
+        <li>Proxy Manager hiện là cấu hình trong app qua <code>PROXY_POOL_*</code>, chưa tách thành container độc lập.</li>
+      </ul>
+      <div class="note">
+        Khi test tốc độ, không chạy song song đường local legacy và đường Docker streaming để tránh tăng tải lên endpoint nguồn và làm log khó đánh giá.
+      </div>
+    </section>
+  </main>
+</body>
+</html>
