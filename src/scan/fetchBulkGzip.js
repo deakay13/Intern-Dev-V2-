@@ -15,6 +15,7 @@ import { getDetailApiGroup, getDetailApiGroupKey } from "./detailApiGroups.js";
 import { createContractPoSourceFromFilteredRows } from "./contractPoSource.js";
 import {
   assertGzipResponse,
+  createNdjsonWriter,
   decodeResponse,
   delay,
   getRecordKey,
@@ -32,6 +33,7 @@ const GZIP_DIR = OUTPUT_PATHS.gzipDir;
 const RAW_DIR = OUTPUT_PATHS.smartSearchRawDir;
 const BY_BIDFORM_DIR = OUTPUT_PATHS.byBidFormDir;
 const FILTERED_OUTPUT_FILE = OUTPUT_PATHS.filteredOutputFile;
+const RAW_PAGES_OUTPUT_FILE = OUTPUT_PATHS.smartSearchRawOutputFile;
 
 const PAGE_START = SCAN_CONFIG.pageStart;
 const PAGE_END = SCAN_CONFIG.pageEnd;
@@ -211,18 +213,25 @@ function pageFileName(pageNumber) {
   return `page-${String(pageNumber).padStart(4, "0")}.gz`;
 }
 
-function rawPageFileName(pageNumber) {
-  return `page-${String(pageNumber).padStart(4, "0")}.ndjson`;
-}
-
 async function ensurePageOutputDirs() {
   await fs.mkdir(GZIP_DIR, { recursive: true });
   await fs.mkdir(RAW_DIR, { recursive: true });
 }
 
-async function writeRawPageJson(pageNumber, json) {
-  await fs.mkdir(RAW_DIR, { recursive: true });
-  await writeNdjson(join(RAW_DIR, rawPageFileName(pageNumber)), [json]);
+async function writeRawPagesFile(pages) {
+  const writer = await createNdjsonWriter(RAW_PAGES_OUTPUT_FILE);
+  try {
+    for (const pageNumber of pages) {
+      await writer.append({
+        pageNumber,
+        response: await readPageJsonFromGzip(join(GZIP_DIR, pageFileName(pageNumber)))
+      });
+    }
+    return await writer.finish();
+  } catch (error) {
+    await writer.abort();
+    throw error;
+  }
 }
 
 async function readPageJsonFromGzip(filePath) {
@@ -399,7 +408,6 @@ async function fetchGzipPageOnce(runtime, pageNumber) {
   }
 
   await writeFileAtomic(filePath, response.buffer);
-  await writeRawPageJson(pageNumber, json);
 
   return {
     pageNumber,
@@ -417,7 +425,6 @@ export async function fetchGzipPageWithResume(runtime, pageNumber, { forceRefres
   const filePath = join(GZIP_DIR, pageFileName(pageNumber));
   if (!forceRefresh && await isValidGzipPage(filePath)) {
     const pageJson = await readPageJsonFromGzip(filePath);
-    await writeRawPageJson(pageNumber, pageJson);
     return {
       pageNumber,
       filePath,
@@ -854,6 +861,7 @@ export async function fetchBulkGzip() {
     crawledRecords.push(...readFilteredRecordsFromPageJson(await readPageJsonFromGzip(filePath)));
   }
 
+  const rawPagesOutput = await writeRawPagesFile(pagesToMerge);
   const mergeSummary = await mergeFilteredRecords(crawledRecords);
   const filteredRecords = await readRecordsFile(FILTERED_OUTPUT_FILE);
   const detailApiFiles = await writeRecordsByDetailApi(filteredRecords);
@@ -893,6 +901,8 @@ export async function fetchBulkGzip() {
     detailApiFiles,
     gzipDir: GZIP_DIR,
     rawDir: RAW_DIR,
+    rawOutputFile: rawPagesOutput.outputFile,
+    rawOutputRows: rawPagesOutput.rows,
     filteredOutputFile: FILTERED_OUTPUT_FILE,
     contractPoSourceFile: contractPoSource.outputFile,
     contractPoSource: {
@@ -912,6 +922,8 @@ export async function fetchBulkGzip() {
     recordsWritten: mergeSummary.finalRecords,
     recordsPerSecond: speed.durationSeconds > 0 ? Number((mergeSummary.finalRecords / speed.durationSeconds).toFixed(3)) : null,
     pagesPerSecond: speed.durationSeconds > 0 ? Number((pagesToMerge.length / speed.durationSeconds).toFixed(3)) : null,
+    rawOutputFile: rawPagesOutput.outputFile,
+    rawOutputRows: rawPagesOutput.rows,
     detailApiFiles,
     contractPoSource: {
       records: contractPoSource.records.length,

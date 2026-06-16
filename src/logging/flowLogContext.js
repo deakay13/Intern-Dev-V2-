@@ -13,6 +13,13 @@ export const FLOW_LOG_CONTEXTS = Object.freeze({
     command: "npm run log:cleanup",
     phase: "cleanup-runtime-and-db-logs"
   },
+  gzipCleanup: {
+    flowNumber: "8.1",
+    flowName: "Gzip artifact cleanup",
+    script: "data:cleanup:gzip",
+    command: "npm run data:cleanup:gzip",
+    phase: "cleanup-gzip-after-db-import"
+  },
   authToken: {
     flowNumber: "1",
     flowName: "Portal auth",

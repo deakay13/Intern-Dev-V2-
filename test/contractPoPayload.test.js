@@ -9,8 +9,11 @@ import {
   buildContractSearchPayload,
   normalizeContractPoSourceRecords,
   pickContractSearchFields,
-  selectContractPoScopedContractRecords
+  selectContractPoScopedContractRecords,
+  writeContractPoSourceFile
 } from "../src/scan/contractPoSource.js";
+import fs from "node:fs/promises";
+import { join } from "node:path";
 import {
   buildContractPoExtractedRow,
   normalizeContractPoListRows
@@ -136,6 +139,34 @@ test("builds Contract PO list-discovery detail source records", () => {
       contractName: "Hop dong 1"
     }
   }]);
+});
+
+test("writes Contract PO source as metadata and record NDJSON rows", async (t) => {
+  const root = await fs.mkdtemp(join(process.cwd(), "tmp-contract-po-source-"));
+  const outputFile = join(root, "contract-source.ndjson");
+
+  t.after(async () => {
+    await fs.rm(root, { recursive: true, force: true });
+  });
+
+  await writeContractPoSourceFile(outputFile, {
+    generatedAt: "2026-06-16T00:00:00.000Z",
+    sourceMode: "filtered-list-discovery",
+    sourceFile: "filtered.ndjson",
+    stats: { records: 1 },
+    records: [{ notifyNo: "IB001" }],
+    listRows: [{ notifyNo: "IB001", contracts: [] }]
+  });
+
+  const rows = (await fs.readFile(outputFile, "utf8"))
+    .trim()
+    .split(/\r?\n/)
+    .map((line) => JSON.parse(line));
+
+  assert.deepEqual(rows.map((row) => row.rowType), ["metadata", "record", "listRow"]);
+  assert.equal(rows[0].recordCount, 1);
+  assert.equal(rows[0].listRowCount, 1);
+  assert.equal(rows[1].record.notifyNo, "IB001");
 });
 
 test("builds clean Contract PO rows without raw oversized fields", () => {

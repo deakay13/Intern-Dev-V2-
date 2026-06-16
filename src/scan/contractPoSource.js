@@ -10,11 +10,12 @@ import {
   delay,
   isRetryableStatus,
   readJsonFile,
+  readNdjsonFile,
+  resolveExistingDataFile,
   requestBuffer,
   runWithConcurrency,
   safeGroupFileName,
   writeFileAtomic,
-  writeJson,
   writeNdjson
 } from "./gzipSupport.js";
 
@@ -36,8 +37,8 @@ const RETRY_DELAY_MS = SCAN_CONFIG.retryDelayMs;
 const FORCE_REFRESH = SCAN_CONFIG.forceRefresh;
 const MAX_ATTEMPTS = SCAN_CONFIG.contractPoMaxAttempts;
 
-export const CONTRACT_PO_CONTRACT_SEARCH_SOURCE_FILE = join(SEARCH_CLEAN_DIR, "contract-source.json");
-export const CONTRACT_PO_LIST_SOURCE_FILE = join(LIST_SOURCE_CLEAN_DIR, "contract-list-source.json");
+export const CONTRACT_PO_CONTRACT_SEARCH_SOURCE_FILE = join(SEARCH_CLEAN_DIR, "contract-source.ndjson");
+export const CONTRACT_PO_LIST_SOURCE_FILE = join(LIST_SOURCE_CLEAN_DIR, "contract-list-source.ndjson");
 export const CONTRACT_PO_SOURCE_FILE = SCAN_CONFIG.contractPoSourceMode === "filtered-list-discovery"
   ? CONTRACT_PO_LIST_SOURCE_FILE
   : CONTRACT_PO_CONTRACT_SEARCH_SOURCE_FILE;
@@ -200,6 +201,55 @@ export function buildContractListSourceRecords(input, contracts = [], seenContra
       sourceRecords: input.sourceRecords.map(pickContractSearchFields),
       listContract: contract
     }));
+}
+
+function contractPoSourceRows(payload) {
+  const {
+    records = [],
+    listRows = [],
+    ...metadata
+  } = payload;
+
+  return [
+    {
+      rowType: "metadata",
+      ...metadata,
+      recordCount: records.length,
+      listRowCount: listRows.length
+    },
+    ...records.map((record) => ({ rowType: "record", record })),
+    ...listRows.map((listRow) => ({ rowType: "listRow", listRow }))
+  ];
+}
+
+export async function writeContractPoSourceFile(filePath, payload) {
+  await writeNdjson(filePath, contractPoSourceRows(payload));
+}
+
+function contractPoSourcePayloadFromRows(rows, filePath) {
+  const metadataRow = rows.find((row) => row?.rowType === "metadata");
+  if (!metadataRow) {
+    throw new Error(`Contract PO source NDJSON must contain metadata row: ${filePath}`);
+  }
+
+  const {
+    rowType,
+    recordCount,
+    listRowCount,
+    ...metadata
+  } = metadataRow;
+
+  return {
+    ...metadata,
+    records: rows
+      .filter((row) => row?.rowType === "record")
+      .map((row) => row.record)
+      .filter(Boolean),
+    listRows: rows
+      .filter((row) => row?.rowType === "listRow")
+      .map((row) => row.listRow)
+      .filter(Boolean)
+  };
 }
 
 async function readPageJsonFromGzip(filePath) {
@@ -624,7 +674,7 @@ export async function createContractPoSourceFromFilteredRows(filteredRows, runti
     contractSearch: contractSearch.stats,
     records: selected.records
   };
-  await writeJson(CONTRACT_PO_CONTRACT_SEARCH_SOURCE_FILE, payload);
+  await writeContractPoSourceFile(CONTRACT_PO_CONTRACT_SEARCH_SOURCE_FILE, payload);
   await logger?.info("bulk contract-search scoped records selected", {
     contractSearch: contractSearch.stats,
     selected: selected.stats,
@@ -734,7 +784,7 @@ export async function createContractPoListSourceFromFilteredRows(filteredRows, r
     };
 
     await gzipChunkLogger.flush("bulk-contract-list-discovery-complete");
-    await writeJson(CONTRACT_PO_LIST_SOURCE_FILE, payload);
+    await writeContractPoSourceFile(CONTRACT_PO_LIST_SOURCE_FILE, payload);
     await logger?.info("bulk contract-list discovery finished", {
       ...stats,
       outputFile: CONTRACT_PO_LIST_SOURCE_FILE
@@ -752,9 +802,12 @@ export async function createContractPoListSourceFromFilteredRows(filteredRows, r
 }
 
 export async function readContractPoSourceFile() {
-  const payload = await readJsonFile(CONTRACT_PO_SOURCE_FILE);
+  const sourceFile = await resolveExistingDataFile(CONTRACT_PO_SOURCE_FILE);
+  const payload = String(sourceFile).toLowerCase().endsWith(".ndjson")
+    ? contractPoSourcePayloadFromRows(await readNdjsonFile(sourceFile), sourceFile)
+    : await readJsonFile(sourceFile);
   if (!payload || !Array.isArray(payload.records)) {
-    throw new Error(`Contract PO source file must contain records array: ${CONTRACT_PO_SOURCE_FILE}`);
+    throw new Error(`Contract PO source file must contain records array: ${sourceFile}`);
   }
   return payload;
 }

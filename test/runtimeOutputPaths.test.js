@@ -11,6 +11,7 @@ test("runtime output paths are grouped by pipeline step", () => {
   assert.equal(endsWithPath(OUTPUT_PATHS.runtimeTokenFile, "src/data/json/01-auth/runtime-token.json"), true);
   assert.equal(endsWithPath(OUTPUT_PATHS.gzipDir, "src/data/json/02-smart-search/gzip"), true);
   assert.equal(endsWithPath(OUTPUT_PATHS.smartSearchRawDir, "src/data/json/02-smart-search/raw"), true);
+  assert.equal(endsWithPath(OUTPUT_PATHS.smartSearchRawOutputFile, "src/data/json/02-smart-search/raw/smart-search-pages.raw.ndjson"), true);
   assert.equal(endsWithPath(OUTPUT_PATHS.filteredOutputFile, "src/data/json/02-smart-search/clean/filtered.ndjson"), true);
   assert.equal(endsWithPath(OUTPUT_PATHS.byBidFormDir, "src/data/json/02-smart-search/clean/detail-input"), true);
   assert.equal(endsWithPath(OUTPUT_PATHS.contractPoSearchGzipDir, "src/data/json/02-smart-search/contract-search/gzip"), true);
@@ -37,6 +38,7 @@ test("runtime output paths are grouped by pipeline step", () => {
   assert.equal(endsWithPath(OUTPUT_PATHS.hsmtFileDir, "src/data/json/05-hsmt/files"), true);
   assert.equal(endsWithPath(OUTPUT_PATHS.hsmtFileDownloadDir, "src/data/json/05-hsmt/files/download"), true);
   assert.equal(endsWithPath(OUTPUT_PATHS.hsmtFileChunkDir, "src/data/json/05-hsmt/files/chunks"), true);
+  assert.equal(endsWithPath(OUTPUT_PATHS.hsmtFileChunkOutputFile, "src/data/json/05-hsmt/files/chunks/technical-requirement-file-chunks.ndjson"), true);
 });
 
 test("microservices config exposes Redis, RabbitMQ, object storage, and proxy manager settings", () => {

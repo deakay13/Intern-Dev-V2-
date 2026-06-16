@@ -231,6 +231,13 @@ export const LOG_CONFIG = {
   }
 };
 
+export const DATA_CLEANUP_CONFIG = {
+  gzip: {
+    enabled: toBoolean(process.env.DATA_CLEANUP_GZIP_ENABLED, true),
+    dryRun: toBoolean(process.env.DATA_CLEANUP_GZIP_DRY_RUN, false)
+  }
+};
+
 export const MICROSERVICES_CONFIG = {
   enabled: toBoolean(process.env.MICROSERVICES_ENABLED, false),
   serviceName: trimValue(process.env.SERVICE_NAME, "pipeline-local"),
@@ -321,6 +328,7 @@ export const OUTPUT_PATHS = {
   smartSearchDir: join(DATA_JSON_DIR, "02-smart-search"),
   gzipDir: join(DATA_JSON_DIR, "02-smart-search", "gzip"),
   smartSearchRawDir: join(DATA_JSON_DIR, "02-smart-search", "raw"),
+  smartSearchRawOutputFile: join(DATA_JSON_DIR, "02-smart-search", "raw", "smart-search-pages.raw.ndjson"),
   smartSearchCleanDir: join(DATA_JSON_DIR, "02-smart-search", "clean"),
   detailGzipDir: join(DATA_JSON_DIR, "03-detail", "gzip"),
   detailRawDir: join(DATA_JSON_DIR, "03-detail", "raw"),
@@ -347,6 +355,7 @@ export const OUTPUT_PATHS = {
   hsmtFileDir: join(DATA_JSON_DIR, "05-hsmt", "files"),
   hsmtFileDownloadDir: join(DATA_JSON_DIR, "05-hsmt", "files", "download"),
   hsmtFileChunkDir: join(DATA_JSON_DIR, "05-hsmt", "files", "chunks"),
+  hsmtFileChunkOutputFile: join(DATA_JSON_DIR, "05-hsmt", "files", "chunks", "technical-requirement-file-chunks.ndjson"),
   logDir: DATA_LOG_DIR,
   byBidFormDir: join(DATA_JSON_DIR, "02-smart-search", "clean", "detail-input"),
   runtimeTokenFile: join(DATA_JSON_DIR, "01-auth", "runtime-token.json"),

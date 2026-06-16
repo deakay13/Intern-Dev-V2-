@@ -64,9 +64,11 @@ test("defaults scheduled pipeline to crawl NDJSON import without mapped JSON art
       "streaming",
       "db:setup",
       "db:import:procurement",
-      "db:import:contract-po"
+      "db:import:contract-po",
+      "data:cleanup:gzip"
     ]);
     assert.equal(commandForScheduledPipelineStep("db:import:procurement"), "npm run db:import:procurement -- all");
+    assert.equal(commandForScheduledPipelineStep("data:cleanup:gzip"), "npm run data:cleanup:gzip");
   } finally {
     if (previous === undefined) {
       delete process.env.SCHEDULED_PIPELINE_STEPS;

@@ -196,6 +196,84 @@
       font: 12px/1.45 Consolas, "Courier New", monospace;
     }
     .subheading { margin-top: 16px; }
+    .flow-map {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+      margin-top: 12px;
+    }
+    .flow-step {
+      position: relative;
+      min-height: 124px;
+      padding: 12px;
+      border: 1px solid #dbe4ef;
+      border-radius: 8px;
+      background: #ffffff;
+    }
+    .flow-step h4 {
+      margin: 0 0 6px;
+      color: #172033;
+      font-size: 14px;
+    }
+    .flow-step p {
+      font-size: 12px;
+      line-height: 1.45;
+    }
+    .flow-num {
+      display: inline-block;
+      min-width: 30px;
+      margin-right: 6px;
+      padding: 2px 6px;
+      border-radius: 999px;
+      background: #eff6ff;
+      color: #1d4ed8;
+      text-align: center;
+      font-weight: 700;
+      font-size: 12px;
+    }
+    .flow-wide { grid-column: span 2; }
+    .flow-note {
+      margin-top: 10px;
+      padding: 10px 12px;
+      border: 1px solid #dbe4ef;
+      border-radius: 8px;
+      background: #fbfdff;
+      color: #334155;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+    .folder-diagram {
+      margin-top: 12px;
+      border: 1px solid #dbe4ef;
+      border-radius: 8px;
+      overflow: hidden;
+      background: #ffffff;
+    }
+    .folder-row {
+      display: grid;
+      grid-template-columns: minmax(360px, 46%) minmax(0, 54%);
+      border-top: 1px solid #e2e8f0;
+    }
+    .folder-row:first-child { border-top: 0; }
+    .folder-path, .folder-desc {
+      padding: 9px 12px;
+      font-size: 13px;
+      line-height: 1.45;
+    }
+    .folder-path {
+      background: #f8fafc;
+      color: #172033;
+      font-family: Consolas, "Courier New", monospace;
+      white-space: nowrap;
+      overflow-x: auto;
+    }
+    .folder-desc { color: #5f6b7a; }
+    .folder-root { font-weight: 700; color: #1d4ed8; }
+    .folder-l1 { padding-left: 24px; }
+    .folder-l2 { padding-left: 44px; }
+    .folder-l3 { padding-left: 64px; }
+    .folder-l4 { padding-left: 84px; }
+    .folder-file { color: #0f172a; }
     .error-table {
       table-layout: fixed;
     }
@@ -217,7 +295,10 @@
       line-height: 1.7;
     }
     @media (max-width: 980px) {
-      .cards, .grid-2 { grid-template-columns: 1fr; }
+      .cards, .grid-2, .flow-map { grid-template-columns: 1fr; }
+      .flow-wide { grid-column: span 1; }
+      .folder-row { grid-template-columns: 1fr; }
+      .folder-desc { border-top: 1px solid #e2e8f0; }
     }
   </style>
 </head>
@@ -230,8 +311,8 @@
     <section class="cards" aria-label="Tóm tắt">
       <article class="card">
         <h3>Lệnh chính</h3>
-        <p><code>npm run services:build</code> build image.</p>
-        <p><code>npm run services:streaming</code> chạy crawl gzip streaming.</p>
+        <p><code>npm run pipeline:full</code> chạy từ Luồng 1 tới 8.</p>
+        <p><code>npm run services:streaming</code> chỉ chạy crawl 1 tới 5.2.</p>
       </article>
       <article class="card">
         <h3>Token dùng chung</h3>
@@ -245,6 +326,65 @@
         <h3>Storage hiện tại</h3>
         <p>Gzip, raw, clean và log ghi vào shared volume <code>./src/data:/app/src/data</code>.</p>
       </article>
+    </section>
+
+    <section class="section" aria-label="Bản đồ luồng end-to-end">
+      <h3>Bản đồ luồng end-to-end từ 1 tới 8</h3>
+      <div class="flow-map">
+        <article class="flow-step">
+          <h4><span class="flow-num">1</span>Auth</h4>
+          <p>Lấy token/cookie từ portal, ghi Redis để các worker dùng chung và ghi <code>runtime-token.json</code> làm fallback local.</p>
+        </article>
+        <article class="flow-step">
+          <h4><span class="flow-num">2</span>Smart-search</h4>
+          <p>Tải page gzip, giải nén ra <code>smart-search-pages.raw.ndjson</code>, merge <code>filtered.ndjson</code>, chỉ publish record mới/cập nhật.</p>
+        </article>
+        <article class="flow-step">
+          <h4><span class="flow-num">3.1</span>Detail</h4>
+          <p>Nhận <code>detail-tasks</code>, tải detail gzip theo nhóm, ghi raw NDJSON và gom batch 100 record detail-ready cho HSMT.</p>
+        </article>
+        <article class="flow-step">
+          <h4><span class="flow-num">3.2</span>Contractor-result</h4>
+          <p>Nhận <code>contractor-result-tasks</code>, tải kết quả nhà thầu riêng để không chặn detail và HSMT.</p>
+        </article>
+        <article class="flow-step">
+          <h4><span class="flow-num">4</span>Contract PO</h4>
+          <p>Nhận <code>hoso-tasks</code>, gọi list-contract-for-po rồi detail-by-id-for-po, ghi gzip và NDJSON Contract PO.</p>
+        </article>
+        <article class="flow-step">
+          <h4><span class="flow-num">5</span>HSMT</h4>
+          <p>Nhận batch từ Luồng 3.1, gọi 2 endpoint HSMT theo <code>notifyNo</code>, ghi HSMT gzip và NDJSON raw/clean.</p>
+        </article>
+        <article class="flow-step">
+          <h4><span class="flow-num">5.1</span>Extract HSMT</h4>
+          <p>Giải nén HSMT gzip offline thành <code>05-hsmt/extracted/{group}.ndjson</code>; không gọi web lại.</p>
+        </article>
+        <article class="flow-step">
+          <h4><span class="flow-num">5.2</span>File kỹ thuật</h4>
+          <p>Lọc file yêu cầu kỹ thuật từ <code>formValue</code>, ghi list/chunk NDJSON và tải PDF/DOCX/RAR/ZIP bằng <code>fileId</code>.</p>
+        </article>
+        <article class="flow-step">
+          <h4><span class="flow-num">6</span>Mapper</h4>
+          <p>Không sinh mapped JSON lớn; mapper chạy trong DB import, đọc NDJSON crawl/raw và chỉ chọn cột DB cần.</p>
+        </article>
+        <article class="flow-step">
+          <h4><span class="flow-num">7</span>DB setup</h4>
+          <p>Tạo database/schema/bảng/FK nếu thiếu bằng <code>db:setup</code>, không crawl thêm dữ liệu.</p>
+        </article>
+        <article class="flow-step">
+          <h4><span class="flow-num">8</span>DB import</h4>
+          <p>Import procurement và Contract PO từ NDJSON, dùng key nghiệp vụ để insert/update/skip dữ liệu trùng.</p>
+        </article>
+        <article class="flow-step">
+          <h4><span class="flow-num">8.1</span>Cleanup gzip</h4>
+          <p>Chạy sau import thành công, chỉ xóa <code>.gz</code>; giữ NDJSON và file tài liệu đã tải.</p>
+        </article>
+      </div>
+      <div class="flow-note">
+        <strong>Thứ tự thực tế của <code>pipeline:full</code>:</strong>
+        auth/token + streaming 1-5.2 -> <code>db:setup</code> -> <code>db:import:procurement</code> -> <code>db:import:contract-po</code> -> <code>data:cleanup:gzip</code>.
+        Nếu một bước fail, các bước sau không chạy; vì vậy gzip chỉ bị xóa khi import DB đã thành công.
+      </div>
     </section>
 
     <section class="canvas" aria-label="Sơ đồ pipeline">
@@ -262,8 +402,8 @@
 
         <rect x="60" y="100" width="200" height="80" class="box infra"></rect>
         <text x="160" y="128" text-anchor="middle" class="title">Command</text>
-        <text x="160" y="150" text-anchor="middle" class="sub">npm run services:streaming</text>
-        <text x="160" y="168" text-anchor="middle" class="tiny">build riêng: services:build</text>
+        <text x="160" y="150" text-anchor="middle" class="sub">pipeline:full = 1 -> 8</text>
+        <text x="160" y="168" text-anchor="middle" class="tiny">services:streaming = 1 -> 5.2</text>
 
         <rect x="335" y="88" width="220" height="104" class="box infra"></rect>
         <text x="445" y="116" text-anchor="middle" class="title">RabbitMQ</text>
@@ -402,6 +542,7 @@
 
         <path d="M640 878 C530 940, 300 945, 190 1000" class="arrow"></path>
         <path d="M640 878 C585 940, 530 950, 475 1000" class="arrow"></path>
+        <path d="M300 1028 C520 960, 760 960, 935 1028" class="arrow dash"></path>
         <path d="M475 1092 H650" class="arrow"></path>
         <path d="M870 1046 H935" class="arrow dash"></path>
       </svg>
@@ -412,20 +553,86 @@
         <h3>Luồng chính từ 1 đến 8</h3>
         <table>
           <thead>
-            <tr><th>Luồng</th><th>Vai trò</th><th>Lệnh/script</th></tr>
+            <tr><th>Luồng</th><th>Lệnh/script</th><th>Input chính</th><th>Output chính</th><th>Điều kiện chuyển bước</th></tr>
           </thead>
           <tbody>
-            <tr><td>1</td><td>Lấy token/cookie, ghi Redis + file fallback.</td><td><code>auth:token:redis</code></td></tr>
-            <tr><td>2</td><td>Tải smart-search gzip theo batch page, lọc record mới/cập nhật, publish task.</td><td><code>stream:bulk</code></td></tr>
-            <tr><td>3.1</td><td>Tải detail gzip, gom batch detail-ready sang HSMT.</td><td><code>stream:worker:detail</code></td></tr>
-            <tr><td>3.2</td><td>Tải contractor-result gzip riêng, không chặn HSMT.</td><td><code>stream:worker:contractor-result</code></td></tr>
-            <tr><td>4</td><td>Tải Contract PO list/detail.</td><td><code>stream:worker:hoso</code></td></tr>
-            <tr><td>5</td><td>Tải HSMT gzip từ batch của Luồng 3.1.</td><td><code>stream:worker:hsmt</code></td></tr>
-            <tr><td>5.1</td><td>Giải nén HSMT gzip offline ngay khi Luồng 3.1 và 5 xong, không chờ Luồng 4.</td><td><code>scan:gzip:hsmt:extract</code></td></tr>
-            <tr><td>5.2</td><td>Lọc và tải file yêu cầu kỹ thuật bằng fileId; lưu phẳng theo <code>download/{group}/{notifyNo}__file__fileId.ext</code>.</td><td><code>scan:gzip:hsmt:files</code></td></tr>
-            <tr><td>6</td><td>Mapper nghiệp vụ chạy trong DB import, đọc NDJSON crawl và chọn cột cần.</td><td><code>internal mapper</code></td></tr>
-            <tr><td>7</td><td>Setup database/schema.</td><td><code>db:setup</code></td></tr>
-            <tr><td>8</td><td>Import DB trực tiếp từ NDJSON crawl/raw; mapper chỉ lấy cột DB cần.</td><td><code>db:import:*</code></td></tr>
+            <tr>
+              <td>1 Auth</td>
+              <td><code>auth:token:redis</code></td>
+              <td>Portal session/cookie/header.</td>
+              <td>Redis token chung + <code>01-auth/runtime-token.json</code>.</td>
+              <td>Có token/cookie hợp lệ thì Luồng 2 và worker dùng chung.</td>
+            </tr>
+            <tr>
+              <td>2 Smart-search</td>
+              <td><code>stream:bulk</code></td>
+              <td>Runtime token, page range, cấu hình query.</td>
+              <td><code>smart-search-pages.raw.ndjson</code>, <code>filtered.ndjson</code>, <code>detail-input/*.ndjson</code>, task RabbitMQ.</td>
+              <td>Record mới/cập nhật được publish sang 3.1/3.2/4; record cũ không đổi bị skip.</td>
+            </tr>
+            <tr>
+              <td>3.1 Detail</td>
+              <td><code>stream:worker:detail</code></td>
+              <td><code>detail-tasks</code> từ Luồng 2, token chung.</td>
+              <td><code>03-detail/gzip/{group}/*.gz</code>, <code>03-detail/raw/{group}.ndjson</code>, batch HSMT.</td>
+              <td>Gom đủ batch detail-ready thì publish sang Luồng 5; worker chỉ dừng khi nhận done và drain đủ task.</td>
+            </tr>
+            <tr>
+              <td>3.2 Contractor-result</td>
+              <td><code>stream:worker:contractor-result</code></td>
+              <td><code>contractor-result-tasks</code> từ Luồng 2.</td>
+              <td><code>03-detail/contractor-result/gzip/{group}/*.gz</code>, <code>contractor-result/raw/{group}.ndjson</code>.</td>
+              <td>Chạy song song, không chặn HSMT; mapper dùng khi import DB.</td>
+            </tr>
+            <tr>
+              <td>4 Contract PO</td>
+              <td><code>stream:worker:hoso</code></td>
+              <td><code>hoso-tasks</code>, <code>filtered.ndjson</code>, Contract PO source NDJSON.</td>
+              <td><code>04-ho-so/list/*.ndjson</code>, <code>04-ho-so/detail/*.ndjson</code>, Contract PO gzip.</td>
+              <td>List có contract thì gọi detail; dữ liệu import ở Luồng 8.</td>
+            </tr>
+            <tr>
+              <td>5 HSMT</td>
+              <td><code>stream:worker:hsmt</code></td>
+              <td>Batch HSMT từ Luồng 3.1, raw detail rút gọn.</td>
+              <td><code>05-hsmt/gzip/{group}/*.gz</code>, <code>raw/*.ndjson</code>, <code>clean/*.ndjson</code>.</td>
+              <td>Batch HSMT xử lý xong thì có thể chạy Luồng 5.1, không phải chờ Luồng 4.</td>
+            </tr>
+            <tr>
+              <td>5.1 HSMT Extract</td>
+              <td><code>scan:gzip:hsmt:extract</code></td>
+              <td><code>05-hsmt/gzip/**/*.gz</code>.</td>
+              <td><code>05-hsmt/extracted/{group}.ndjson</code>, rebuild raw/clean nếu cần.</td>
+              <td>Extract thành công thì Luồng 5.2 đọc extracted để lọc file kỹ thuật.</td>
+            </tr>
+            <tr>
+              <td>5.2 HSMT Files</td>
+              <td><code>scan:gzip:hsmt:files</code></td>
+              <td><code>05-hsmt/extracted/*.ndjson</code>, token/cookie tải file.</td>
+              <td><code>technical-requirement-files.ndjson</code>, <code>technical-requirement-file-chunks.ndjson</code>, file PDF/DOCX/RAR/ZIP.</td>
+              <td>File đã tồn tại và size &gt; 0 thì skip; file thiếu/hỏng tải lại.</td>
+            </tr>
+            <tr>
+              <td>6 Mapper</td>
+              <td><code>internal mapper</code></td>
+              <td>NDJSON crawl/raw từ Luồng 2/3/4/5.</td>
+              <td>SQL row in-memory, không sinh mapped JSON lớn.</td>
+              <td>Mapper chỉ chạy trong DB import để giữ dữ liệu trung gian nhẹ.</td>
+            </tr>
+            <tr>
+              <td>7 DB Setup</td>
+              <td><code>db:setup</code></td>
+              <td><code>DB_*</code> config.</td>
+              <td>Database/schema/table/FK/index nếu thiếu.</td>
+              <td>Setup thành công thì import DB; lỗi schema dừng pipeline.</td>
+            </tr>
+            <tr>
+              <td>8 DB Import</td>
+              <td><code>db:import:procurement</code>, <code>db:import:contract-po</code></td>
+              <td>NDJSON đã crawl và schema DB.</td>
+              <td>Dữ liệu nghiệp vụ trong SQL Server, log kết quả import.</td>
+              <td>Import thành công mới chạy <code>data:cleanup:gzip</code>.</td>
+            </tr>
           </tbody>
         </table>
       </article>
@@ -556,7 +763,7 @@
           <tr>
             <td>CronJob dọn log</td>
             <td><code>npm run log:cleanup:scheduler</code>; chạy ngay bằng <code>npm run log:cleanup:run-now</code>.</td>
-            <td>Lịch riêng <code>LOG_CLEANUP_CRON=0 3 * * *</code>, mặc định dọn log lúc 03:00 hằng ngày.</td>
+            <td>Lịch riêng <code>LOG_CLEANUP_CRON=0 0 * * *</code>, mặc định dọn log lúc 00:00 hằng ngày trước pipeline 01:00.</td>
           </tr>
           <tr>
             <td>Retention log</td>
@@ -566,7 +773,12 @@
           <tr>
             <td>Pipeline được hẹn giờ</td>
             <td><code>pipeline:full</code> chạy các step trong <code>SCHEDULED_PIPELINE_STEPS</code>.</td>
-            <td>Mặc định gồm streaming 1-5, HSMT extract, tải file kỹ thuật, setup DB và import DB trực tiếp từ NDJSON crawl.</td>
+            <td>Mặc định gồm streaming 1-5.2, setup/import DB trực tiếp từ NDJSON crawl, rồi chạy <code>data:cleanup:gzip</code> sau khi import thành công.</td>
+          </tr>
+          <tr>
+            <td>Cleanup gzip sau DB</td>
+            <td><code>npm run data:cleanup:gzip</code>; kiểm tra trước bằng <code>npm run data:cleanup:gzip:dry-run</code>.</td>
+            <td>Chỉ xóa <code>.gz</code>, giữ NDJSON raw/clean/extracted và file PDF/DOCX/RAR/ZIP đã tải vì DB chỉ lưu metadata/path, không lưu binary.</td>
           </tr>
           <tr>
             <td>Docker scheduler</td>
@@ -631,6 +843,132 @@
 
     <section class="section" aria-label="Cấu trúc thư mục runtime">
       <h3>Cấu trúc thư mục runtime trong <code>src/data</code></h3>
+      <div class="folder-diagram" aria-label="Sơ đồ cây thư mục src data">
+        <div class="folder-row">
+          <div class="folder-path folder-root">src/data/</div>
+          <div class="folder-desc">Root runtime local được mount vào Docker qua shared volume; chứa dữ liệu crawl, file tải về và log.</div>
+        </div>
+        <div class="folder-row">
+          <div class="folder-path folder-l1">├─ json/</div>
+          <div class="folder-desc">Toàn bộ dữ liệu runtime của pipeline: token, gzip, NDJSON raw/clean/extracted, manifest và scheduler lock.</div>
+        </div>
+        <div class="folder-row">
+          <div class="folder-path folder-l2">│  ├─ 00-scheduler/</div>
+          <div class="folder-desc">Lock file của scheduler và log-cleanup scheduler; dùng để tránh chạy chồng phiên.</div>
+        </div>
+        <div class="folder-row">
+          <div class="folder-path folder-l2">│  ├─ 01-auth/</div>
+          <div class="folder-desc">Dữ liệu xác thực runtime của Luồng 1.</div>
+        </div>
+        <div class="folder-row">
+          <div class="folder-path folder-l3 folder-file">│  │  └─ runtime-token.json</div>
+          <div class="folder-desc">Token/cookie/header fallback khi Redis không đọc được hoặc chạy local; giữ JSON vì là object cấu hình phiên.</div>
+        </div>
+        <div class="folder-row">
+          <div class="folder-path folder-l2">│  ├─ 02-smart-search/</div>
+          <div class="folder-desc">Output Luồng 2 smart-search: gzip page gốc, raw page tổng hợp, filtered records và input chia nhóm cho detail.</div>
+        </div>
+        <div class="folder-row">
+          <div class="folder-path folder-l3">│  │  ├─ gzip/page-xxxx.gz</div>
+          <div class="folder-desc">Gzip gốc từng page smart-search, dùng để audit hoặc giải nén lại.</div>
+        </div>
+        <div class="folder-row">
+          <div class="folder-path folder-l3 folder-file">│  │  ├─ raw/smart-search-pages.raw.ndjson</div>
+          <div class="folder-desc">Raw smart-search đã giải nén, gom một file; mỗi dòng là một page response kèm <code>pageNumber</code>.</div>
+        </div>
+        <div class="folder-row">
+          <div class="folder-path folder-l3 folder-file">│  │  ├─ clean/filtered.ndjson</div>
+          <div class="folder-desc">Nguồn metadata chính sau lọc; dùng để phát hiện record mới/cập nhật và làm input cho các luồng sau.</div>
+        </div>
+        <div class="folder-row">
+          <div class="folder-path folder-l3 folder-file">│  │  ├─ clean/detail-input/*.ndjson</div>
+          <div class="folder-desc">Input đã chia nhóm <code>detail</code>, <code>ttc-ldt</code>, <code>ttc-vk-adb</code> cho Luồng 3.1/3.2.</div>
+        </div>
+        <div class="folder-row">
+          <div class="folder-path folder-l3">│  │  ├─ contract-search/</div>
+          <div class="folder-desc">Nguồn Contract PO theo mode contract-search: gzip/raw page và <code>clean/contract-source.ndjson</code>.</div>
+        </div>
+        <div class="folder-row">
+          <div class="folder-path folder-l3">│  │  └─ contract-list/</div>
+          <div class="folder-desc">Nguồn Contract PO theo mode list-discovery: gzip/raw list và <code>clean/contract-list-source.ndjson</code>.</div>
+        </div>
+        <div class="folder-row">
+          <div class="folder-path folder-l2">│  ├─ 03-detail/</div>
+          <div class="folder-desc">Output Luồng 3.1 detail và Luồng 3.2 contractor-result.</div>
+        </div>
+        <div class="folder-row">
+          <div class="folder-path folder-l3">│  │  ├─ gzip/{group}/{notifyNo}.gz</div>
+          <div class="folder-desc">Gzip detail gốc theo nhóm và <code>notifyNo</code>.</div>
+        </div>
+        <div class="folder-row">
+          <div class="folder-path folder-l3 folder-file">│  │  ├─ raw/{group}.ndjson</div>
+          <div class="folder-desc">Detail đã giải nén, nguồn cho mapper DB và enrich tham số HSMT.</div>
+        </div>
+        <div class="folder-row">
+          <div class="folder-path folder-l3">│  │  └─ contractor-result/</div>
+          <div class="folder-desc">Gzip/raw contractor-result bổ sung kết quả nhà thầu; chạy riêng để không chặn HSMT.</div>
+        </div>
+        <div class="folder-row">
+          <div class="folder-path folder-l2">│  ├─ 04-ho-so/</div>
+          <div class="folder-desc">Output Luồng 4 Contract PO và Luồng 4.1 extract offline.</div>
+        </div>
+        <div class="folder-row">
+          <div class="folder-path folder-l3">│  │  ├─ list/gzip, list/raw, list/clean</div>
+          <div class="folder-desc">Kết quả <code>list-contract-for-po</code>: gzip gốc, raw NDJSON và clean summary.</div>
+        </div>
+        <div class="folder-row">
+          <div class="folder-path folder-l3">│  │  ├─ detail/gzip, detail/raw, detail/clean</div>
+          <div class="folder-desc">Kết quả <code>detail-by-id-for-po</code>: nguồn import bảng hợp đồng.</div>
+        </div>
+        <div class="folder-row">
+          <div class="folder-path folder-l3 folder-file">│  │  └─ manifest.json, extract-manifest.json</div>
+          <div class="folder-desc">Summary job Contract PO; giữ JSON vì là metadata object.</div>
+        </div>
+        <div class="folder-row">
+          <div class="folder-path folder-l2">│  └─ 05-hsmt/</div>
+          <div class="folder-desc">Output Luồng 5, 5.1 và 5.2: HSMT gzip/NDJSON và file kỹ thuật tải về.</div>
+        </div>
+        <div class="folder-row">
+          <div class="folder-path folder-l3">│     ├─ gzip/{group}/{notifyNo}.gz</div>
+          <div class="folder-desc">Gzip HSMT gốc theo nhóm <code>detail</code>, <code>ttc-ldt</code>, <code>ttc-vk-adb</code>.</div>
+        </div>
+        <div class="folder-row">
+          <div class="folder-path folder-l3 folder-file">│     ├─ raw/*.ndjson, clean/*.ndjson</div>
+          <div class="folder-desc">Raw/clean theo endpoint HSMT; sinh từ Luồng 5 hoặc rebuild bởi Luồng 5.1.</div>
+        </div>
+        <div class="folder-row">
+          <div class="folder-path folder-l3 folder-file">│     ├─ extracted/{group}.ndjson</div>
+          <div class="folder-desc">HSMT đã tách theo nhóm, là nguồn để Luồng 5.2 parse <code>bidoInvBiddingDTO.formValue</code>.</div>
+        </div>
+        <div class="folder-row">
+          <div class="folder-path folder-l3">│     └─ files/</div>
+          <div class="folder-desc">Danh sách file yêu cầu kỹ thuật, chunk tải file và binary tải về.</div>
+        </div>
+        <div class="folder-row">
+          <div class="folder-path folder-l4 folder-file">│        ├─ technical-requirement-files.ndjson</div>
+          <div class="folder-desc">Danh sách file đã lọc đúng điều kiện tên file, có <code>fileId</code>, <code>notifyNo</code>, <code>outputFile</code>.</div>
+        </div>
+        <div class="folder-row">
+          <div class="folder-path folder-l4 folder-file">│        ├─ chunks/technical-requirement-file-chunks.ndjson</div>
+          <div class="folder-desc">Một file NDJSON tổng hợp các chunk download; thay cho nhiều file <code>chunk-xxxx.json</code> cũ.</div>
+        </div>
+        <div class="folder-row">
+          <div class="folder-path folder-l4">│        ├─ download/{group}/</div>
+          <div class="folder-desc">File PDF/DOCX/RAR/ZIP tải về, lưu phẳng theo nhóm: <code>{notifyNo}__{fileName}__{fileId}.{ext}</code>.</div>
+        </div>
+        <div class="folder-row">
+          <div class="folder-path folder-l4 folder-file">│        └─ technical-requirement-files-manifest.json</div>
+          <div class="folder-desc">Summary job tải file kỹ thuật; giữ JSON vì là metadata object.</div>
+        </div>
+        <div class="folder-row">
+          <div class="folder-path folder-l1">└─ log/</div>
+          <div class="folder-desc">Log bền vững của từng job, scheduler và cleanup; được dọn định kỳ theo <code>LOG_RETENTION_DAYS</code>.</div>
+        </div>
+        <div class="folder-row">
+          <div class="folder-path folder-l2 folder-file">   └─ *.log</div>
+          <div class="folder-desc">Mỗi file log chứa event <code>INFO</code>, <code>WARN</code>, <code>ERROR</code>, <code>RESULT</code>; không dùng làm nguồn import DB.</div>
+        </div>
+      </div>
       <table>
         <thead>
           <tr><th>Đường dẫn</th><th>Luồng tạo/đọc</th><th>Vai trò</th><th>Quy tắc chạy lại</th></tr>
@@ -649,10 +987,10 @@
             <td><code>FORCE_REFRESH=false</code> thì page hợp lệ có thể được dùng lại; <code>FORCE_REFRESH=true</code> tải lại theo phạm vi page.</td>
           </tr>
           <tr>
-            <td><code>src/data/json/02-smart-search/raw/page-xxxx.ndjson</code></td>
+            <td><code>src/data/json/02-smart-search/raw/smart-search-pages.raw.ndjson</code></td>
             <td>Luồng 2</td>
-            <td>Raw record smart-search đã giải nén từ gzip, mỗi dòng là một record JSON.</td>
-            <td>Có thể ghi lại khi page được tải lại; không phải dữ liệu DB cuối.</td>
+            <td>Raw smart-search đã giải nén từ gzip, gom thành một file; mỗi dòng là một page response kèm <code>pageNumber</code>.</td>
+            <td>Được ghi lại sau mỗi lần Luồng 2 merge page; không phải dữ liệu DB cuối.</td>
           </tr>
           <tr>
             <td><code>src/data/json/02-smart-search/clean/filtered.ndjson</code></td>
@@ -739,9 +1077,9 @@
             <td>Được ghi lại mỗi lần chạy 5.2; path output theo cấu trúc phẳng.</td>
           </tr>
           <tr>
-            <td><code>src/data/json/05-hsmt/files/chunks/*.json</code></td>
+            <td><code>src/data/json/05-hsmt/files/chunks/technical-requirement-file-chunks.ndjson</code></td>
             <td>Luồng 5.2</td>
-            <td>Danh sách file chia chunk để log, resume và kiểm tra tiến độ tải binary.</td>
+            <td>Một file NDJSON tổng hợp danh sách chunk để log, resume và kiểm tra tiến độ tải binary; không ghi nhiều <code>chunk-xxxx.json</code> nữa.</td>
             <td>Rebuild theo danh sách file hiện tại; không phải file tải về.</td>
           </tr>
           <tr>
@@ -1125,7 +1463,7 @@
           <tr><td><code>DiaDiem</code></td><td><code>diaDiemId</code>, <code>goiThauId</code>, <code>TenQuanHuyen</code>, <code>TenTinhThanh</code>, <code>TenPhuongXa</code></td><td><code>locations[].districtName</code>, <code>locations[].provName</code>, <code>locations[].wardName</code>.</td><td>Địa điểm thực hiện gói thầu.</td></tr>
           <tr><td><code>KetQuaChaoGiaTrucTuyen</code></td><td><code>kqChaoGiaId</code>, <code>goiThauId</code>, <code>GiaDuThau</code>, <code>GiaDuThauCuoiCung</code>, <code>ThoiGianChaoGiaCuoiCung</code>, <code>SoLanChaoGia</code></td><td><code>bidPrice</code>, <code>bidFinalPrice</code>/<code>reofferPriceFinal</code>, <code>reofferDate</code>, <code>reofferTimes</code>.</td><td>Kết quả chào giá trực tuyến.</td></tr>
           <tr><td><code>KetQuaLuaChonNhaThau</code></td><td><code>kqId</code>, <code>goiThauId</code>, <code>NgayPD</code>, <code>TrangThaiPD</code>, <code>DonGiaTrungThau</code>, <code>ThanhTien</code></td><td><code>decisionDate</code>, <code>approvalStatus</code>, <code>unitPrice</code>/<code>priceBefore</code>, <code>totalPrice</code>/<code>priceAfter</code>/<code>winningPrice</code>.</td><td>Kết quả lựa chọn nhà thầu.</td></tr>
-          <tr><td><code>HoSoMoiThau</code></td><td><code>hsmtId</code>, <code>tbmtId</code>, <code>Phan2YeuCauKyThuat</code>, <code>MauDuLieu</code>, <code>FileTaiLieu</code></td><td>HSMT <code>chapterCode</code>/<code>formCode</code>/<code>formValue</code>; file list có <code>fileId</code>, <code>fileName</code>, <code>fileType</code>, <code>downloadPath</code>.</td><td>Dữ liệu HSMT và file tài liệu đã lọc từ Luồng 5/5.2.</td></tr>
+          <tr><td><code>HoSoMoiThau</code></td><td><code>hsmtId</code>, <code>tbmtId</code>, <code>Phan2YeuCauKyThuat</code>, <code>MauDuLieu</code>, <code>FileTaiLieu</code></td><td>HSMT <code>chapterCode</code>/<code>formCode</code>/<code>formValue</code>; file list có <code>fileId</code>, <code>fileName</code>, <code>fileType</code>, <code>downloadPath</code>.</td><td>Lưu metadata/path/formValue HSMT; không lưu binary PDF/DOCX/RAR/ZIP trong DB.</td></tr>
           <tr><td><code>ThongTinChuYeuHopDong</code></td><td><code>hopDongId</code>, <code>goiThauId</code>, <code>SoHieuHopDong</code>, <code>NgayKiHopDong</code>, <code>TrangThaihopDong</code></td><td>Contract PO <code>contractCode</code>, <code>contractSignDate</code>, <code>status</code>.</td><td>Thông tin hợp đồng chính từ Contract PO.</td></tr>
           <tr><td><code>ThongTinChiTietHopDong</code></td><td><code>ctHopDongId</code>, <code>hopDongId</code>, <code>TenHopDong</code>, <code>LoaiHopDong</code>, <code>ThoiGianThucHienGoiThau</code>, <code>ThoiGianThucHienHopDong</code>, <code>NgayHopDongHieuLuc</code>, <code>GiaTruocThue_VNĐ</code>, <code>Thue_VNĐ</code>, <code>GiaSauThue_VNĐ</code></td><td><code>contractName</code>/<code>ctName</code>, <code>contractType</code>, <code>timeBidding</code>, <code>contractPeriodText</code>, <code>contractEffectiveDate</code>, <code>priceBefore</code>, <code>vatPrice</code>, <code>priceAfter</code>/<code>ctPriceAfter</code>.</td><td>Chi tiết hợp đồng, thời gian hiệu lực và giá trị trước/sau thuế.</td></tr>
           <tr><td><code>PipelineRunLog</code></td><td><code>runLogId</code>, <code>runId</code>, <code>flowNumber</code>, <code>flowName</code>, <code>script</code>, <code>command</code>, <code>status</code>, <code>logFile</code>, <code>startedAt</code>, <code>finishedAt</code>, <code>durationMs</code>, <code>summaryJson</code>, <code>createdAt</code></td><td>Dòng <code>RESULT</code> của job khi bật <code>LOG_DB_ENABLED=true</code>.</td><td>Log tổng hợp từng lần chạy, dùng để truy vết trạng thái job theo luồng.</td></tr>

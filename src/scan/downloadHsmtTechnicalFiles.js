@@ -33,6 +33,7 @@ const MAX_ATTEMPTS = SCAN_CONFIG.hsmtMaxAttempts;
 const CHUNK_SIZE = SCAN_CONFIG.hsmtFileDownloadChunkSize;
 const LIST_FILE = join(OUTPUT_PATHS.hsmtFileDir, "technical-requirement-files.ndjson");
 const MANIFEST_FILE = join(OUTPUT_PATHS.hsmtFileDir, "technical-requirement-files-manifest.json");
+const CHUNK_FILE = OUTPUT_PATHS.hsmtFileChunkOutputFile;
 
 function normalizedText(value) {
   return String(value ?? "")
@@ -396,22 +397,16 @@ function splitChunks(files, chunkSize) {
   return chunks;
 }
 
-function chunkFileName(chunkIndex) {
-  return `chunk-${String(chunkIndex + 1).padStart(4, "0")}.json`;
-}
-
-async function writeChunkFiles(chunks) {
-  await fs.rm(OUTPUT_PATHS.hsmtFileChunkDir, { recursive: true, force: true });
-  await fs.mkdir(OUTPUT_PATHS.hsmtFileChunkDir, { recursive: true });
-  for (const chunk of chunks) {
-    await writeJson(join(OUTPUT_PATHS.hsmtFileChunkDir, chunkFileName(chunk.chunkIndex)), {
-      chunkIndex: chunk.chunkIndex,
-      startIndex: chunk.startIndex,
-      endIndex: chunk.endIndex,
-      totalFiles: chunk.files.length,
-      files: chunk.files
-    });
-  }
+export async function writeChunkNdjsonFile(chunks, outputFile = CHUNK_FILE, chunkDir = dirname(outputFile)) {
+  await fs.rm(chunkDir, { recursive: true, force: true });
+  await fs.mkdir(chunkDir, { recursive: true });
+  await writeNdjsonStream(outputFile, chunks.map((chunk) => ({
+    chunkIndex: chunk.chunkIndex,
+    startIndex: chunk.startIndex,
+    endIndex: chunk.endIndex,
+    totalFiles: chunk.files.length,
+    files: chunk.files
+  })));
 }
 
 export async function downloadHsmtTechnicalFiles({ dryRun = false, limit = 0 } = {}) {
@@ -425,12 +420,13 @@ export async function downloadHsmtTechnicalFiles({ dryRun = false, limit = 0 } =
     const runtime = dryRun ? null : await readOrCreateRuntimeToken();
     await fs.mkdir(OUTPUT_PATHS.hsmtFileDir, { recursive: true });
     await writeNdjsonStream(LIST_FILE, selectedFiles);
-    await writeChunkFiles(chunks);
+    await writeChunkNdjsonFile(chunks);
 
     const summary = {
       logFile: logger.filePath,
       listFile: LIST_FILE,
       manifestFile: MANIFEST_FILE,
+      chunkFile: CHUNK_FILE,
       dryRun,
       limit,
       downloadUrl: FILE_DOWNLOAD_URLS.browserPublic,
@@ -441,7 +437,7 @@ export async function downloadHsmtTechnicalFiles({ dryRun = false, limit = 0 } =
       files: summarizeFiles(selectedFiles),
       chunks: chunks.map((chunk) => ({
         chunkIndex: chunk.chunkIndex,
-        chunkFile: join(OUTPUT_PATHS.hsmtFileChunkDir, chunkFileName(chunk.chunkIndex)),
+        chunkFile: CHUNK_FILE,
         startIndex: chunk.startIndex,
         endIndex: chunk.endIndex,
         totalFiles: chunk.files.length,

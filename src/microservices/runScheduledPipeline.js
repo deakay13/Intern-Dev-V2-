@@ -4,7 +4,8 @@ const DEFAULT_STEPS = [
   "streaming",
   "db:setup",
   "db:import:procurement",
-  "db:import:contract-po"
+  "db:import:contract-po",
+  "data:cleanup:gzip"
 ];
 
 const STEP_COMMANDS = {
@@ -15,7 +16,8 @@ const STEP_COMMANDS = {
   "hsmt:files": () => "npm run scan:gzip:hsmt:files",
   "db:setup": () => "npm run db:setup",
   "db:import:procurement": () => "npm run db:import:procurement -- all",
-  "db:import:contract-po": () => "npm run db:import:contract-po"
+  "db:import:contract-po": () => "npm run db:import:contract-po",
+  "data:cleanup:gzip": () => "npm run data:cleanup:gzip"
 };
 
 function csv(value, fallback) {

@@ -92,6 +92,9 @@ npm run scheduler:start
 npm run scheduler:run-now
 npm run log:cleanup
 npm run log:cleanup:scheduler
+npm run data:cleanup:gzip:dry-run
+npm run data:consolidate:smart-search-raw:dry-run
+npm run data:consolidate:hsmt-file-chunks:dry-run
 ```
 
 - `scheduler:start`: chạy daemon, đọc `SCHEDULER_CRON` và tới lịch thì chạy command trong `SCHEDULER_COMMAND`.
@@ -100,6 +103,9 @@ npm run log:cleanup:scheduler
 - `pipeline:streaming:local`: chạy auth + worker 3.1/3.2/4/5 + bulk publisher trong cùng môi trường Node, dùng cho scheduler trong Docker container.
 - `log:cleanup`: dọn file log và bảng log theo retention.
 - `log:cleanup:scheduler`: chạy CronJob riêng để dọn log định kỳ.
+- `data:cleanup:gzip`: dọn `.gz` sau khi import DB thành công; giữ lại NDJSON raw/clean và file PDF/DOCX/RAR/ZIP đã tải.
+- `data:consolidate:smart-search-raw`: migrate raw smart-search cũ từ nhiều `page-xxxx.ndjson` về một file `smart-search-pages.raw.ndjson`; dùng khi còn dữ liệu runtime theo format cũ.
+- `data:consolidate:hsmt-file-chunks`: migrate chunk HSMT file-download cũ từ nhiều `chunk-xxxx.json` về một file `technical-requirement-file-chunks.ndjson`; dùng khi còn dữ liệu runtime theo format cũ.
 
 Cấu hình chính:
 
@@ -111,7 +117,9 @@ SCHEDULER_COMMAND=npm run pipeline:full
 SCHEDULER_RUN_ON_START=false
 SCHEDULER_POLL_MS=30000
 SCHEDULER_LOCK_STALE_MS=86400000
-SCHEDULED_PIPELINE_STEPS=streaming,db:setup,db:import:procurement,db:import:contract-po
+SCHEDULED_PIPELINE_STEPS=streaming,db:setup,db:import:procurement,db:import:contract-po,data:cleanup:gzip
+DATA_CLEANUP_GZIP_ENABLED=true
+DATA_CLEANUP_GZIP_DRY_RUN=false
 ```
 
 CronJob dọn log dùng cấu hình riêng để không phụ thuộc lịch crawl:
@@ -120,13 +128,15 @@ CronJob dọn log dùng cấu hình riêng để không phụ thuộc lịch cra
 LOG_RETENTION_DAYS=14
 LOG_DB_ENABLED=false
 LOG_CLEANUP_SCHEDULER_ENABLED=true
-LOG_CLEANUP_CRON=0 3 * * *
+LOG_CLEANUP_CRON=0 0 * * *
 LOG_CLEANUP_TIMEZONE=Asia/Ho_Chi_Minh
 LOG_CLEANUP_DRY_RUN=false
-LOG_CLEANUP_DB_ENABLED=false
+LOG_CLEANUP_DB_ENABLED=true
 ```
 
-Mặc định lịch dọn log là 03:00 hằng ngày. `LOG_DB_ENABLED=true` cho phép ghi dòng `RESULT` vào bảng `PipelineRunLog`; `LOG_CLEANUP_DB_ENABLED=true` cho phép dọn cả các bảng log DB. Nếu DB chưa setup, giữ hai biến này là `false` để dọn file log trước.
+Mặc định lịch dọn log là 00:00 hằng ngày, trước pipeline 01:00. `LOG_DB_ENABLED=true` cho phép ghi dòng `RESULT` vào bảng `PipelineRunLog`; `LOG_CLEANUP_DB_ENABLED=true` cho phép dọn cả các bảng log DB. Nếu DB chưa setup, tắt `LOG_CLEANUP_DB_ENABLED` để dọn file log trước.
+
+`data:cleanup:gzip` nằm cuối `pipeline:full`, nên chỉ chạy khi `streaming`, `db:setup`, `db:import:procurement` và `db:import:contract-po` đều thành công. Job này chỉ xóa `.gz`, không xóa NDJSON và không xóa file tài liệu HSMT. File PDF/DOCX/RAR/ZIP hiện không lưu binary vào SQL Server; DB chỉ lưu metadata/path/formValue, nên các file này vẫn phải giữ trong `src/data/json/05-hsmt/files/download`.
 
 Mặc định `0 1 * * *` nghĩa là 01:00 hằng ngày theo giờ Việt Nam. Scheduler có lock file để tránh chạy chồng phiên; nếu tới lịch mà phiên cũ chưa xong, job mới sẽ bị skip và ghi log.
 
@@ -223,7 +233,7 @@ Lệnh recovery chỉ dùng các file đã có ở `src/data/json/04-ho-so/**/gz
 src/data/json/01-auth/runtime-token.json
 
 src/data/json/02-smart-search/gzip/page-xxxx.gz
-src/data/json/02-smart-search/raw/page-xxxx.ndjson
+src/data/json/02-smart-search/raw/smart-search-pages.raw.ndjson
 
 src/data/json/02-smart-search/clean/filtered.ndjson
 src/data/json/02-smart-search/clean/detail-input/ttc-ldt.ndjson
@@ -249,7 +259,7 @@ src/data/json/03-detail/contractor-result/raw/manifest.json
 
 src/data/json/02-smart-search/contract-search/gzip/contract-search-page-xxxx.gz
 src/data/json/02-smart-search/contract-search/raw/contract-search-page-xxxx.ndjson
-src/data/json/02-smart-search/contract-search/clean/contract-source.json
+src/data/json/02-smart-search/contract-search/clean/contract-source.ndjson
 src/data/json/04-ho-so/list/gzip/*.gz
 src/data/json/04-ho-so/list/raw/contract-po-list.raw.ndjson
 src/data/json/04-ho-so/list/clean/contract-po-list.clean.ndjson
@@ -271,7 +281,7 @@ src/data/json/05-hsmt/extracted/*.ndjson
 src/data/json/05-hsmt/extract-manifest.json
 src/data/json/05-hsmt/files/technical-requirement-files.ndjson
 src/data/json/05-hsmt/files/technical-requirement-files-manifest.json
-src/data/json/05-hsmt/files/chunks/*.json
+src/data/json/05-hsmt/files/chunks/technical-requirement-file-chunks.ndjson
 src/data/json/05-hsmt/files/download/detail/IB...__file-name__fileId.ext
 src/data/json/05-hsmt/files/download/ttc-ldt/IB...__file-name__fileId.ext
 
@@ -426,7 +436,7 @@ Các bảng/cột nghiệp vụ hiện được tạo:
 | `DiaDiem` | `diaDiemId`, `goiThauId`, `TenQuanHuyen`, `TenTinhThanh`, `TenPhuongXa` | `locations[].districtName`, `locations[].provName`, `locations[].wardName` | Địa điểm thực hiện gói thầu. |
 | `KetQuaChaoGiaTrucTuyen` | `kqChaoGiaId`, `goiThauId`, `GiaDuThau`, `GiaDuThauCuoiCung`, `ThoiGianChaoGiaCuoiCung`, `SoLanChaoGia` | `bidPrice`, `bidFinalPrice`, `reofferPriceFinal`, `reofferDate`, `reofferTimes` | Kết quả chào giá trực tuyến. |
 | `KetQuaLuaChonNhaThau` | `kqId`, `goiThauId`, `NgayPD`, `TrangThaiPD`, `DonGiaTrungThau`, `ThanhTien` | `decisionDate`, `approvalStatus`, `unitPrice`, `priceBefore`, `totalPrice`, `priceAfter`, `winningPrice` | Kết quả lựa chọn nhà thầu. |
-| `HoSoMoiThau` | `hsmtId`, `tbmtId`, `Phan2YeuCauKyThuat`, `MauDuLieu`, `FileTaiLieu` | HSMT `chapterCode`, `formCode`, `formValue`, file `fileId`, `fileName`, `fileType`, `downloadPath` | Dữ liệu HSMT và file tài liệu đã lọc từ Luồng 5/5.2. |
+| `HoSoMoiThau` | `hsmtId`, `tbmtId`, `Phan2YeuCauKyThuat`, `MauDuLieu`, `FileTaiLieu` | HSMT `chapterCode`, `formCode`, `formValue`, file `fileId`, `fileName`, `fileType`, `downloadPath` | Lưu metadata/path/formValue HSMT; không lưu binary PDF/DOCX/RAR/ZIP trong DB. |
 | `ThongTinChuYeuHopDong` | `hopDongId`, `goiThauId`, `SoHieuHopDong`, `NgayKiHopDong`, `TrangThaihopDong` | Contract PO `contractCode`, `contractSignDate`, `status` | Thông tin hợp đồng chính từ Contract PO. |
 | `ThongTinChiTietHopDong` | `ctHopDongId`, `hopDongId`, `TenHopDong`, `LoaiHopDong`, `ThoiGianThucHienGoiThau`, `ThoiGianThucHienHopDong`, `NgayHopDongHieuLuc`, `GiaTruocThue_VNĐ`, `Thue_VNĐ`, `GiaSauThue_VNĐ` | `contractName`, `ctName`, `contractType`, `timeBidding`, `contractPeriodText`, `contractEffectiveDate`, `priceBefore`, `vatPrice`, `priceAfter`, `ctPriceAfter` | Chi tiết hợp đồng, thời gian hiệu lực và giá trị trước/sau thuế. |
 | `PipelineRunLog` | `runLogId`, `runId`, `flowNumber`, `flowName`, `script`, `command`, `status`, `logFile`, `startedAt`, `finishedAt`, `durationMs`, `summaryJson`, `createdAt` | Dòng `RESULT` của từng job khi `LOG_DB_ENABLED=true` | Log tổng hợp mỗi lần chạy job. |
@@ -556,7 +566,7 @@ Các thư mục chính được giữ theo boundary để tránh trộn trách n
 
 - `src/config/appConfig.js`: đọc và chuẩn hóa `.env`.
 - `src/auth/getRuntimeToken.js`: lấy token/cookie.
-- `src/scan/fetchBulkGzip.js`: scan smart-search gzip, ghi raw page NDJSON, tạo clean metadata và chia input detail.
+- `src/scan/fetchBulkGzip.js`: scan smart-search gzip, ghi một raw NDJSON tổng hợp cho các page, tạo clean metadata và chia input detail.
 - `src/scan/contractPoSource.js`: helper nguồn Contract PO cho các chế độ mở rộng; mặc định Luồng 4 đọc trực tiếp `filtered.ndjson`.
 - `src/scan/fetchDetailGzip.js`: tải detail gzip và ghi raw detail NDJSON theo group.
 - `src/scan/detailContractorResultFetcher.js`: tải contractor-result gzip bổ sung cho Luồng 3, ghi raw riêng theo group.

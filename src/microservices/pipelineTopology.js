@@ -20,6 +20,7 @@ export const MICROSERVICE_IDS = Object.freeze({
 export const OBJECT_KEY_LAYOUT = Object.freeze({
   authAudit: "01-auth/runtime-token-audit/{runId}.json",
   smartSearchGzip: "02-smart-search/gzip/page-{pageNumber}.gz",
+  smartSearchRaw: "02-smart-search/raw/smart-search-pages.raw.ndjson",
   smartSearchFiltered: "02-smart-search/clean/filtered.ndjson",
   detailGzip: "03-detail/gzip/{group}/{notifyNo}.gz",
   detailRaw: "03-detail/raw/{group}.ndjson",
@@ -30,6 +31,7 @@ export const OBJECT_KEY_LAYOUT = Object.freeze({
   hosoClean: "04-ho-so/detail/clean/contract-po-detail.clean.ndjson",
   hsmtGzip: "05-hsmt/gzip/{group}/{notifyNo}.gz",
   hsmtExtracted: "05-hsmt/extracted/{group}.ndjson",
+  hsmtTechnicalFileChunks: "05-hsmt/files/chunks/technical-requirement-file-chunks.ndjson",
   hsmtTechnicalFile: "05-hsmt/files/download/{group}/{notifyNo}__{fileName}__{fileId}.{ext}"
 });
 
@@ -96,7 +98,7 @@ export function buildPipelineTopology({
       role: "Tai smart-search gzip, tao filtered.ndjson va phat task theo notifyNo.",
       consumes: [queues.bulkScanTasks],
       produces: [queues.detailTasks, queues.contractorResultTasks, queues.hosoTasks],
-      writes: [OBJECT_KEY_LAYOUT.smartSearchGzip, OBJECT_KEY_LAYOUT.smartSearchFiltered],
+      writes: [OBJECT_KEY_LAYOUT.smartSearchGzip, OBJECT_KEY_LAYOUT.smartSearchRaw, OBJECT_KEY_LAYOUT.smartSearchFiltered],
       usesProxy: true,
       usesRuntimeToken: true,
       runtime: {
@@ -227,7 +229,7 @@ export function buildPipelineTopology({
       role: "Tai binary file yeu cau ky thuat theo fileId.",
       consumes: [queues.hsmtFileDownloadTasks],
       reads: [OBJECT_KEY_LAYOUT.hsmtExtracted],
-      writes: [OBJECT_KEY_LAYOUT.hsmtTechnicalFile],
+      writes: [OBJECT_KEY_LAYOUT.hsmtTechnicalFileChunks, OBJECT_KEY_LAYOUT.hsmtTechnicalFile],
       usesProxy: true,
       usesRuntimeToken: true,
       runtime: {
