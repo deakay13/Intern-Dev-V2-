@@ -127,6 +127,7 @@ export function mapContractPoRecord(row) {
       MaGoiThau: pickMappedValue(sources, ["bidNo"]),
       TenGoiThau: pickMappedValue(sources, ["bidName"]),
       LinhVucDauThau: pickMappedValue(sources, ["investField"]),
+      TrangThaiThongBao: pickMappedValue(sources, ["statusForNotify"]),
       HinhThucLCNT: pickMappedValue(sources, ["bidForm"]),
       LoaiHopDong: pickMappedValue(sources, ["contractType", "ctype"]),
       TrongNuocHoacNgoaiNuoc: pickMappedValue(sources, ["isDomestic"]),

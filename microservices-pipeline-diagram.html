@@ -50,6 +50,8 @@
       background: #f8fafc;
       color: #0f172a;
       font-size: 13px;
+      overflow-wrap: anywhere;
+      white-space: normal;
     }
     .cards, .grid-2 {
       display: grid;
@@ -158,6 +160,8 @@
       padding: 9px 10px;
       border: 1px solid #e2e8f0;
       text-align: left;
+      overflow-wrap: anywhere;
+      word-break: normal;
     }
     th {
       background: #f8fafc;
@@ -192,6 +196,26 @@
       font: 12px/1.45 Consolas, "Courier New", monospace;
     }
     .subheading { margin-top: 16px; }
+    .error-table {
+      table-layout: fixed;
+    }
+    .error-table th:nth-child(1),
+    .error-table td:nth-child(1) {
+      width: 24%;
+    }
+    .error-table th:nth-child(2),
+    .error-table td:nth-child(2) {
+      width: 42%;
+    }
+    .error-table th:nth-child(3),
+    .error-table td:nth-child(3) {
+      width: 34%;
+    }
+    .error-table code {
+      display: inline;
+      max-width: 100%;
+      line-height: 1.7;
+    }
     @media (max-width: 980px) {
       .cards, .grid-2 { grid-template-columns: 1fr; }
     }
@@ -244,8 +268,8 @@
         <rect x="335" y="88" width="220" height="104" class="box infra"></rect>
         <text x="445" y="116" text-anchor="middle" class="title">RabbitMQ</text>
         <text x="445" y="138" text-anchor="middle" class="sub">exchange msc.pipeline</text>
-        <text x="445" y="156" text-anchor="middle" class="tiny">prefetch mặc định 10</text>
-        <text x="445" y="174" text-anchor="middle" class="tiny">HSMT worker prefetch 1</text>
+        <text x="445" y="156" text-anchor="middle" class="tiny">prefetch mặc định 3</text>
+        <text x="445" y="174" text-anchor="middle" class="tiny">detail/contractor 3, hoso 2, HSMT 1</text>
 
         <rect x="640" y="88" width="220" height="104" class="box infra"></rect>
         <text x="750" y="116" text-anchor="middle" class="title">Redis</text>
@@ -309,24 +333,24 @@
         <text x="188" y="692" text-anchor="middle" class="title">Detail Worker</text>
         <text x="188" y="714" text-anchor="middle" class="sub">Luồng 3.1</text>
         <text x="188" y="734" text-anchor="middle" class="tiny">consume detail-tasks</text>
-        <text x="188" y="752" text-anchor="middle" class="tiny">3 nhóm x 3 request, delay 150ms</text>
+        <text x="188" y="752" text-anchor="middle" class="tiny">2 nhóm x 2 request, delay 250ms</text>
         <text x="188" y="770" text-anchor="middle" class="tiny">gom STREAMING_DETAIL_HSMT_BATCH_SIZE=100</text>
-        <text x="188" y="788" text-anchor="middle" class="tiny">publish batch HSMT</text>
+        <text x="188" y="788" text-anchor="middle" class="tiny">streaming prefetch 3, publish batch HSMT</text>
 
         <rect x="360" y="664" width="255" height="142" class="box worker"></rect>
         <text x="488" y="692" text-anchor="middle" class="title">Contractor-result Worker</text>
         <text x="488" y="714" text-anchor="middle" class="sub">Luồng 3.2</text>
         <text x="488" y="734" text-anchor="middle" class="tiny">consume contractor-result-tasks</text>
-        <text x="488" y="752" text-anchor="middle" class="tiny">3 nhóm x 3 request, delay 150ms</text>
-        <text x="488" y="770" text-anchor="middle" class="tiny">không chặn Detail/HSMT</text>
+        <text x="488" y="752" text-anchor="middle" class="tiny">2 nhóm x 2 request, delay 250ms</text>
+        <text x="488" y="770" text-anchor="middle" class="tiny">streaming prefetch 3, không chặn HSMT</text>
         <text x="488" y="788" text-anchor="middle" class="tiny">ghi contractor-result raw.ndjson</text>
 
         <rect x="660" y="664" width="255" height="142" class="box worker"></rect>
         <text x="788" y="692" text-anchor="middle" class="title">Ho-so Worker</text>
         <text x="788" y="714" text-anchor="middle" class="sub">Luồng 4</text>
         <text x="788" y="734" text-anchor="middle" class="tiny">consume hoso-tasks</text>
-        <text x="788" y="752" text-anchor="middle" class="tiny">list 10 request, delay 100ms</text>
-        <text x="788" y="770" text-anchor="middle" class="tiny">detail 10 request, delay 100ms</text>
+        <text x="788" y="752" text-anchor="middle" class="tiny">list 3 request, delay 250ms</text>
+        <text x="788" y="770" text-anchor="middle" class="tiny">detail 3 request, delay 250ms; prefetch 2</text>
         <text x="788" y="788" text-anchor="middle" class="tiny">ghi Contract PO gzip + ndjson</text>
 
         <rect x="960" y="664" width="255" height="142" class="box worker"></rect>
@@ -347,7 +371,7 @@
         <text x="692" y="626" class="label">hsmt batch</text>
 
         <rect x="110" y="840" width="1060" height="38" class="box data"></rect>
-        <text x="640" y="864" text-anchor="middle" class="sub">Mọi worker đọc token từ Redis, dùng proxy/delay/concurrency trong .env, giữ .gz gốc và ghi record .ndjson.</text>
+        <text x="640" y="864" text-anchor="middle" class="sub">Mọi worker đọc token từ Redis, dùng proxy/delay/concurrency/prefetch trong .env, giữ .gz gốc và ghi record .ndjson.</text>
         <path d="M188 806 V840" class="arrow"></path>
         <path d="M488 806 V840" class="arrow"></path>
         <path d="M788 806 V840" class="arrow"></path>
@@ -397,8 +421,8 @@
             <tr><td>3.2</td><td>Tải contractor-result gzip riêng, không chặn HSMT.</td><td><code>stream:worker:contractor-result</code></td></tr>
             <tr><td>4</td><td>Tải Contract PO list/detail.</td><td><code>stream:worker:hoso</code></td></tr>
             <tr><td>5</td><td>Tải HSMT gzip từ batch của Luồng 3.1.</td><td><code>stream:worker:hsmt</code></td></tr>
-            <tr><td>5.1</td><td>Giải nén HSMT gzip offline.</td><td><code>scan:gzip:hsmt:extract</code></td></tr>
-            <tr><td>5.2</td><td>Lọc và tải file yêu cầu kỹ thuật bằng fileId.</td><td><code>scan:gzip:hsmt:files</code></td></tr>
+            <tr><td>5.1</td><td>Giải nén HSMT gzip offline ngay khi Luồng 3.1 và 5 xong, không chờ Luồng 4.</td><td><code>scan:gzip:hsmt:extract</code></td></tr>
+            <tr><td>5.2</td><td>Lọc và tải file yêu cầu kỹ thuật bằng fileId; lưu phẳng theo <code>download/{group}/{notifyNo}__file__fileId.ext</code>.</td><td><code>scan:gzip:hsmt:files</code></td></tr>
             <tr><td>6</td><td>Mapper nghiệp vụ chạy trong DB import, đọc NDJSON crawl và chọn cột cần.</td><td><code>internal mapper</code></td></tr>
             <tr><td>7</td><td>Setup database/schema.</td><td><code>db:setup</code></td></tr>
             <tr><td>8</td><td>Import DB trực tiếp từ NDJSON crawl/raw; mapper chỉ lấy cột DB cần.</td><td><code>db:import:*</code></td></tr>
@@ -410,15 +434,15 @@
         <h3>Cấu hình tốc độ chính</h3>
         <table>
           <thead>
-            <tr><th>Luồng</th><th>Concurrency</th><th>Delay</th></tr>
+            <tr><th>Luồng</th><th>Concurrency</th><th>Delay / prefetch</th></tr>
           </thead>
           <tbody>
             <tr><td>2 smart-search</td><td><code>CONCURRENCY=10</code></td><td>không có delay riêng</td></tr>
-            <tr><td>3.1 detail</td><td><code>3 nhóm x 3 request</code></td><td><code>DETAIL_REQUEST_DELAY_MS=150</code></td></tr>
-            <tr><td>3.2 contractor-result</td><td><code>3 nhóm x 3 request</code></td><td><code>DETAIL_REQUEST_DELAY_MS=150</code></td></tr>
-            <tr><td>4 Contract PO list</td><td><code>10 request</code></td><td><code>100ms</code></td></tr>
-            <tr><td>4 Contract PO detail</td><td><code>10 request</code></td><td><code>100ms</code></td></tr>
-            <tr><td>5 HSMT</td><td><code>2 request/group</code></td><td><code>300ms</code></td></tr>
+            <tr><td>3.1 detail</td><td><code>2 nhóm x 2 request</code></td><td><code>DETAIL_REQUEST_DELAY_MS=250</code>, streaming <code>prefetch=3</code></td></tr>
+            <tr><td>3.2 contractor-result</td><td><code>2 nhóm x 2 request</code></td><td><code>DETAIL_REQUEST_DELAY_MS=250</code>, streaming <code>prefetch=3</code></td></tr>
+            <tr><td>4 Contract PO list</td><td><code>3 request</code></td><td><code>250ms</code>, worker <code>prefetch=2</code></td></tr>
+            <tr><td>4 Contract PO detail</td><td><code>3 request</code></td><td><code>250ms</code></td></tr>
+            <tr><td>5 HSMT</td><td><code>2 request/group</code></td><td><code>300ms</code>, worker <code>prefetch=1</code></td></tr>
             <tr><td>5.2 file download</td><td><code>2 request</code></td><td><code>200ms</code></td></tr>
           </tbody>
         </table>
@@ -459,6 +483,52 @@
           </tr>
         </tbody>
       </table>
+      <h3 class="subheading">Khi record cũ được cập nhật nhưng dữ liệu con bị trùng</h3>
+      <table>
+        <thead>
+          <tr><th>Tầng</th><th>Trách nhiệm chống trùng</th><th>Hành vi khi chạy lại</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Luồng 2</td>
+            <td>Chỉ quyết định ở mức record/gói thầu bằng <code>id</code>/<code>notifyId</code>, version, thời gian và hash.</td>
+            <td>Record cũ không đổi thì bỏ qua; record cũ có cập nhật thì publish lại sang Luồng 3.1/3.2/4 để các luồng con tự kiểm tra phần chi tiết.</td>
+          </tr>
+          <tr>
+            <td>Luồng 3.1 detail</td>
+            <td>Chống trùng theo gzip/detail output của từng <code>notifyNo</code>.</td>
+            <td><code>DETAIL_FORCE_REFRESH=false</code> thì gzip hợp lệ đã có được skip; chỉ tải file thiếu, hỏng hoặc khi bật force refresh.</td>
+          </tr>
+          <tr>
+            <td>Luồng 3.2 contractor-result</td>
+            <td>Chống trùng tương tự detail nhưng ở nhánh contractor-result.</td>
+            <td><code>DETAIL_CONTRACTOR_RESULT_FORCE_REFRESH=false</code> thì dữ liệu đã có không tải lại; mapper vẫn có thể dùng dữ liệu cũ nếu record cha được publish lại.</td>
+          </tr>
+          <tr>
+            <td>Luồng 4 Contract PO</td>
+            <td>Chống trùng theo contract/gói thầu và khóa import DB.</td>
+            <td><code>CONTRACT_PO_FORCE_REFRESH=false</code> thì gzip/list/detail hợp lệ được dùng lại; DB import bỏ qua hợp đồng trùng theo key nghiệp vụ.</td>
+          </tr>
+          <tr>
+            <td>Luồng 5 HSMT</td>
+            <td>Chống trùng theo nhóm HSMT và <code>notifyNo</code>.</td>
+            <td><code>HSMT_FORCE_REFRESH=false</code> thì HSMT gzip hợp lệ được skip; record cập nhật vẫn có thể tạo lại manifest/NDJSON khi extract.</td>
+          </tr>
+          <tr>
+            <td>Luồng 5.2 file</td>
+            <td>Chống trùng theo file tải về có <code>notifyNo</code> và <code>fileId</code> trong tên.</td>
+            <td><code>HSMT_FILE_DOWNLOAD_FORCE_REFRESH=false</code> thì file đã tồn tại và size &gt; 0 được skip; file thiếu/hỏng mới tải lại.</td>
+          </tr>
+          <tr>
+            <td>Luồng 6/7/8 DB</td>
+            <td>Chống trùng bằng mapper, khóa nghiệp vụ, FK và quy tắc import.</td>
+            <td>Luồng import chỉ map cột cần từ NDJSON crawl; dữ liệu con đã tồn tại thì update/skip theo logic từng bảng, không nhân bản record cũ.</td>
+          </tr>
+        </tbody>
+      </table>
+      <div class="note">
+        Quy tắc chung: Luồng 2 được phép publish lại record cập nhật để không bỏ sót dữ liệu mới; các luồng con phải idempotent, nghĩa là đã có thì skip, thiếu/hỏng thì tải, DB đã có thì update/skip theo key. Nếu muốn ép thay thế dữ liệu con cùng key, bật biến <code>*_FORCE_REFRESH=true</code> cho đúng luồng.
+      </div>
     </section>
 
     <section class="section" aria-label="CronJob scheduler">
@@ -547,13 +617,150 @@
             <td>HSMT</td>
             <td><code>05-hsmt/gzip/**/*.gz</code></td>
             <td><code>05-hsmt/raw/*.ndjson</code>, <code>clean/*.ndjson</code>, <code>extracted/*.ndjson</code></td>
-            <td>Luồng 5.2 đọc extracted NDJSON để lọc fileId.</td>
+            <td>Luồng 5.2 đọc extracted NDJSON để lọc fileId; file tải về nằm trực tiếp trong thư mục nhóm, không tạo folder con theo từng notifyNo.</td>
           </tr>
           <tr>
             <td>Manifest/token/summary</td>
             <td><code>.json</code></td>
             <td>Vẫn là JSON object.</td>
             <td>Không phải dữ liệu record crawl nên không đổi sang NDJSON.</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="section" aria-label="Cấu trúc thư mục runtime">
+      <h3>Cấu trúc thư mục runtime trong <code>src/data</code></h3>
+      <table>
+        <thead>
+          <tr><th>Đường dẫn</th><th>Luồng tạo/đọc</th><th>Vai trò</th><th>Quy tắc chạy lại</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>src/data/json/01-auth/runtime-token.json</code></td>
+            <td>Luồng 1</td>
+            <td>File fallback chứa token/cookie/header runtime khi Redis không đọc được hoặc chạy local.</td>
+            <td>Được ghi lại mỗi lần lấy token; không dùng để dedupe dữ liệu crawl.</td>
+          </tr>
+          <tr>
+            <td><code>src/data/json/02-smart-search/gzip/page-xxxx.gz</code></td>
+            <td>Luồng 2</td>
+            <td>Gzip gốc từng page smart-search, dùng để audit hoặc giải nén lại nếu cần.</td>
+            <td><code>FORCE_REFRESH=false</code> thì page hợp lệ có thể được dùng lại; <code>FORCE_REFRESH=true</code> tải lại theo phạm vi page.</td>
+          </tr>
+          <tr>
+            <td><code>src/data/json/02-smart-search/raw/page-xxxx.ndjson</code></td>
+            <td>Luồng 2</td>
+            <td>Raw record smart-search đã giải nén từ gzip, mỗi dòng là một record JSON.</td>
+            <td>Có thể ghi lại khi page được tải lại; không phải dữ liệu DB cuối.</td>
+          </tr>
+          <tr>
+            <td><code>src/data/json/02-smart-search/clean/filtered.ndjson</code></td>
+            <td>Luồng 2</td>
+            <td>Danh sách record đã lọc đủ điều kiện, là nguồn chính để phát hiện record mới/cập nhật.</td>
+            <td>Incremental merge theo <code>id</code>/<code>notifyId</code>; record mới/cập nhật được đưa vào output và publish task.</td>
+          </tr>
+          <tr>
+            <td><code>src/data/json/02-smart-search/clean/detail-input/*.ndjson</code></td>
+            <td>Luồng 2 -> 3</td>
+            <td>Input đã chia nhóm cho detail: <code>detail</code>, <code>ttc-ldt</code>, <code>ttc-vk-adb</code>.</td>
+            <td>Được rebuild theo filtered output; luồng con vẫn tự skip gzip đã có.</td>
+          </tr>
+          <tr>
+            <td><code>src/data/json/03-detail/gzip/{group}/*.gz</code></td>
+            <td>Luồng 3.1</td>
+            <td>Gzip gốc của endpoint detail theo từng nhóm và <code>notifyNo</code>.</td>
+            <td><code>DETAIL_FORCE_REFRESH=false</code> thì file hợp lệ được skip; file thiếu/hỏng tải lại.</td>
+          </tr>
+          <tr>
+            <td><code>src/data/json/03-detail/raw/{group}.ndjson</code></td>
+            <td>Luồng 3.1</td>
+            <td>Detail đã giải nén, giữ dữ liệu raw cần cho mapper và cho Luồng 5 lấy thêm tham số HSMT.</td>
+            <td>Có thể được rebuild từ gzip; không insert DB trực tiếp nếu mapper chưa chạy.</td>
+          </tr>
+          <tr>
+            <td><code>src/data/json/03-detail/contractor-result/gzip/{group}/*.gz</code></td>
+            <td>Luồng 3.2</td>
+            <td>Gzip gốc contractor-result, bổ sung dữ liệu nhà thầu/kết quả.</td>
+            <td><code>DETAIL_CONTRACTOR_RESULT_FORCE_REFRESH=false</code> thì skip file đã có.</td>
+          </tr>
+          <tr>
+            <td><code>src/data/json/03-detail/contractor-result/raw/{group}.ndjson</code></td>
+            <td>Luồng 3.2</td>
+            <td>Raw contractor-result cho mapper ưu tiên dữ liệu kết quả nhà thầu.</td>
+            <td>Record cha publish lại không bắt buộc tải lại dữ liệu con nếu file cũ vẫn hợp lệ.</td>
+          </tr>
+          <tr>
+            <td><code>src/data/json/04-ho-so/list/gzip/*.gz</code></td>
+            <td>Luồng 4 list</td>
+            <td>Gzip gốc response <code>list-contract-for-po</code> theo <code>notifyNo</code>.</td>
+            <td><code>CONTRACT_PO_FORCE_REFRESH=false</code> thì list đã có được dùng lại.</td>
+          </tr>
+          <tr>
+            <td><code>src/data/json/04-ho-so/list/raw/*.ndjson</code>, <code>list/clean/*.ndjson</code></td>
+            <td>Luồng 4 list/extract</td>
+            <td>Danh sách hợp đồng phát hiện được từ list response; record có contract mới được đẩy sang detail.</td>
+            <td>Dữ liệu có thể rebuild offline từ gzip list.</td>
+          </tr>
+          <tr>
+            <td><code>src/data/json/04-ho-so/detail/gzip/*.gz</code></td>
+            <td>Luồng 4 detail</td>
+            <td>Gzip gốc <code>detail-by-id-for-po</code> theo contract id.</td>
+            <td>File hợp lệ được skip; DB import chống trùng hợp đồng theo key nghiệp vụ.</td>
+          </tr>
+          <tr>
+            <td><code>src/data/json/04-ho-so/detail/raw/*.ndjson</code>, <code>detail/clean/*.ndjson</code></td>
+            <td>Luồng 4 detail/extract</td>
+            <td>Chi tiết hợp đồng PO đã giải nén, là nguồn cho import hợp đồng.</td>
+            <td>Có thể import lại; DB layer quyết định insert/update/skip.</td>
+          </tr>
+          <tr>
+            <td><code>src/data/json/05-hsmt/gzip/{group}/*.gz</code></td>
+            <td>Luồng 5</td>
+            <td>Gzip gốc HSMT theo nhóm: <code>detail</code>, <code>ttc-ldt</code>, <code>ttc-vk-adb</code>.</td>
+            <td><code>HSMT_FORCE_REFRESH=false</code> thì HSMT gzip hợp lệ được skip.</td>
+          </tr>
+          <tr>
+            <td><code>src/data/json/05-hsmt/raw/*.ndjson</code>, <code>clean/*.ndjson</code></td>
+            <td>Luồng 5/5.1</td>
+            <td>Raw/clean theo endpoint HSMT, dùng cho audit và mapper HSMT.</td>
+            <td>Rebuild được từ gzip HSMT; không cần mapped JSON trung gian.</td>
+          </tr>
+          <tr>
+            <td><code>src/data/json/05-hsmt/extracted/{group}.ndjson</code></td>
+            <td>Luồng 5.1 -> 5.2</td>
+            <td>HSMT đã giải nén theo nhóm để Luồng 5.2 parse <code>bidoInvBiddingDTO.formValue</code>.</td>
+            <td>Được tạo offline từ gzip; có thể chạy lại mà không gọi web.</td>
+          </tr>
+          <tr>
+            <td><code>src/data/json/05-hsmt/files/technical-requirement-files.ndjson</code></td>
+            <td>Luồng 5.2</td>
+            <td>Danh sách file yêu cầu kỹ thuật đã lọc, có <code>notifyNo</code>, <code>fileName</code>, <code>fileId</code>, <code>outputFile</code>.</td>
+            <td>Được ghi lại mỗi lần chạy 5.2; path output theo cấu trúc phẳng.</td>
+          </tr>
+          <tr>
+            <td><code>src/data/json/05-hsmt/files/chunks/*.json</code></td>
+            <td>Luồng 5.2</td>
+            <td>Danh sách file chia chunk để log, resume và kiểm tra tiến độ tải binary.</td>
+            <td>Rebuild theo danh sách file hiện tại; không phải file tải về.</td>
+          </tr>
+          <tr>
+            <td><code>src/data/json/05-hsmt/files/download/{group}/{notifyNo}__{fileName}__{fileId}.{ext}</code></td>
+            <td>Luồng 5.2</td>
+            <td>File binary tải về, lưu trực tiếp dưới thư mục nhóm để dễ quản lý; không tạo folder con theo từng <code>notifyNo</code>.</td>
+            <td><code>HSMT_FILE_DOWNLOAD_FORCE_REFRESH=false</code> thì file tồn tại và size &gt; 0 được skip.</td>
+          </tr>
+          <tr>
+            <td><code>src/data/json/**/manifest.json</code>, <code>*-manifest.json</code></td>
+            <td>Nhiều luồng</td>
+            <td>Summary dạng JSON object: số lượng, file output, lỗi, thời gian chạy.</td>
+            <td>Luôn là JSON vì đây là metadata job, không phải record crawl.</td>
+          </tr>
+          <tr>
+            <td><code>src/data/log/*.log</code></td>
+            <td>Mọi luồng</td>
+            <td>Log bền vững từng job, gồm <code>INFO</code>, <code>WARN</code>, <code>ERROR</code>, <code>RESULT</code>.</td>
+            <td>Cron dọn log dùng <code>LOG_RETENTION_DAYS</code>; không dùng làm nguồn import DB.</td>
           </tr>
         </tbody>
       </table>
@@ -687,7 +894,7 @@
             <td>5.2 Files</td>
             <td>File yêu cầu kỹ thuật có fileId nhưng download lỗi.</td>
             <td><code>{"status":"partial","matchedFiles":120,"downloaded":118,"failed":2}</code></td>
-            <td><span class="mono">WARN hsmt technical file download failed {"fileId":"fa4c5569-d7c0-4336-835b-cc2eb290bf80","notifyNo":"IB2600109157","message":"download failed with status 404"}</span></td>
+            <td><span class="mono">WARN hsmt technical file failed {"fileId":"fa4c5569-d7c0-4336-835b-cc2eb290bf80","notifyNo":"IB2600109157","error":{"message":"fetch failed","code":"ECONNREFUSED"}}</span></td>
           </tr>
           <tr>
             <td>6/7/8 DB</td>
@@ -717,11 +924,12 @@
       </article>
       <article class="section">
         <h3>Logic khi gặp lỗi</h3>
-        <table>
+        <table class="error-table">
           <thead><tr><th>Lỗi</th><th>Cách xử lý</th><th>Kết quả log</th></tr></thead>
           <tbody>
             <tr><td>Redis chưa có token</td><td>Worker fallback về file token nếu đọc Redis lỗi.</td><td><code>WARN Cannot read runtime token...</code></td></tr>
             <tr><td>HTTP timeout/ECONNRESET</td><td>Đánh dấu retryable, chờ <code>RETRY_DELAY_MS=30000</code>, thử lại.</td><td><code>WARN ... retry</code></td></tr>
+            <tr><td>Proxy timeout lặp lại</td><td>Sau <code>PROXY_MANAGER_FAILURE_THRESHOLD=2</code>, proxy bị đưa vào cooldown <code>180000ms</code>; router bỏ qua proxy đó, tất cả proxy lỗi thì fallback direct.</td><td><code>proxyRoutingSummary().coolingDown</code></td></tr>
             <tr><td>Nhiều tín hiệu block/network</td><td>Cooldown theo cấu hình từng luồng.</td><td><code>cooling down...</code></td></tr>
             <tr><td>Response không phải gzip</td><td>Không tự nén giả, đánh dấu lỗi để retry/fail đúng.</td><td><code>failed with non-gzip response</code></td></tr>
             <tr><td>Task fail sau max attempt</td><td>Ghi failed counter, worker vẫn ack message để không kẹt queue.</td><td><code>ERROR streaming worker task failed</code></td></tr>
@@ -740,7 +948,7 @@
           <tr><td>Dimension</td><td><code>ChuDauTu</code></td><td><code>chuDauTuId</code>, <code>MaChuDauTu</code>, <code>TenChuDauTu</code></td><td>Được tham chiếu bởi <code>ThongTinGoiThau.chuDauTuId</code>.</td></tr>
           <tr><td>Dimension</td><td><code>BenMoiThau</code></td><td><code>benMoiThauId</code>, <code>MaBenMoiThau</code>, <code>TenBenMoiThau</code></td><td>Được tham chiếu bởi <code>ThongTinGoiThau.benMoiThauId</code>.</td></tr>
           <tr><td>Dimension</td><td><code>NhaThau</code></td><td><code>nhaThauId</code>, <code>MaDinhDanh</code>, <code>TenNhaThau</code></td><td>Được tham chiếu bởi <code>ThongTinGoiThau.nhaThauId</code>.</td></tr>
-          <tr><td>Gói thầu</td><td><code>ThongTinGoiThau</code></td><td><code>goiThauId</code>, mã/tên/gía/lĩnh vực/phương thức</td><td>Bảng trung tâm cho <code>DiaDiem</code>, <code>ThongBaoMoiThau</code>, <code>KetQua*</code>, <code>ThongTinChuYeuHopDong</code>.</td></tr>
+          <tr><td>Gói thầu</td><td><code>ThongTinGoiThau</code></td><td><code>goiThauId</code>, mã/tên/giá/lĩnh vực/trạng thái/phương thức</td><td>Bảng trung tâm cho <code>DiaDiem</code>, <code>ThongBaoMoiThau</code>, <code>KetQua*</code>, <code>ThongTinChuYeuHopDong</code>.</td></tr>
           <tr><td>Thông báo</td><td><code>ThongBaoMoiThau</code></td><td><code>tbmtId</code>, <code>goiThauId</code></td><td>Cha của <code>ThongTinChung</code> và <code>HoSoMoiThau</code>.</td></tr>
           <tr><td>Thông tin chung</td><td><code>ThongTinChung</code></td><td><code>ttChungId</code>, <code>tbmtId</code></td><td>Cha của <code>ThongTinCoBan</code>, <code>ThongTinDuThau</code>, <code>ThongTinHangHoa</code>, <code>ThongTinChaoGia</code>.</td></tr>
           <tr><td>Thông tin chung</td><td><code>ThongTinCoBan</code>, <code>ThongTinChungKHLCNT</code>, <code>ThongTinDuThau</code>, <code>ThongTinQuyetDinhPheDuyet</code></td><td>Các identity riêng, unique theo <code>ttChungId</code> khi cần.</td><td>FK về <code>ThongTinChung.ttChungId</code>.</td></tr>
@@ -782,11 +990,12 @@
           <text x="970" y="605" text-anchor="middle" class="db-title">LoThau</text>
           <text x="970" y="625" text-anchor="middle" class="db-field">PK loThauId</text>
 
-          <rect x="310" y="205" width="220" height="100" class="db-node db-core"></rect>
+          <rect x="310" y="205" width="220" height="118" class="db-node db-core"></rect>
           <text x="420" y="232" text-anchor="middle" class="db-title">ThongTinGoiThau</text>
           <text x="420" y="254" text-anchor="middle" class="db-field">PK goiThauId</text>
           <text x="420" y="274" text-anchor="middle" class="db-field">FK chuDauTuId, benMoiThauId</text>
           <text x="420" y="292" text-anchor="middle" class="db-field">FK nhaThauId</text>
+          <text x="420" y="310" text-anchor="middle" class="db-field">TrangThaiThongBao</text>
 
           <rect x="590" y="140" width="220" height="82" class="db-node db-core"></rect>
           <text x="700" y="168" text-anchor="middle" class="db-title">ThongBaoMoiThau</text>
@@ -903,7 +1112,7 @@
           <tr><td><code>ChuDauTu</code></td><td><code>chuDauTuId</code>, <code>MaChuDauTu</code>, <code>TenChuDauTu</code></td><td><code>investorCode</code> -> <code>MaChuDauTu</code>; <code>investorName</code> -> <code>TenChuDauTu</code>.</td><td>Danh mục chủ đầu tư, dùng để chuẩn hóa thông tin gói thầu.</td></tr>
           <tr><td><code>BenMoiThau</code></td><td><code>benMoiThauId</code>, <code>MaBenMoiThau</code>, <code>TenBenMoiThau</code></td><td><code>procuringEntityCode</code> -> <code>MaBenMoiThau</code>; <code>procuringEntityName</code> -> <code>TenBenMoiThau</code>.</td><td>Danh mục bên mời thầu.</td></tr>
           <tr><td><code>NhaThau</code></td><td><code>nhaThauId</code>, <code>MaDinhDanh</code>, <code>TenNhaThau</code></td><td><code>contractorCode</code>/<code>winningCode</code> -> <code>MaDinhDanh</code>; <code>contractorName</code>/<code>winningContractorName</code> -> <code>TenNhaThau</code>.</td><td>Danh mục nhà thầu từ detail, contractor-result và Contract PO.</td></tr>
-          <tr><td><code>ThongTinGoiThau</code></td><td><code>goiThauId</code>, <code>chuDauTuId</code>, <code>benMoiThauId</code>, <code>nhaThauId</code>, <code>QuyTrinhApDung</code>, <code>MaGoiThau</code>, <code>TenGoiThau</code>, <code>ChiTietNguonVon</code>, <code>LinhVucDauThau</code>, <code>HinhThucLCNT</code>, <code>LoaiHopDong</code>, <code>GiaDuToanGT</code>, <code>GiaGT</code>, <code>GiaGTDD</code>, <code>TrongNuocHoacNgoaiNuoc</code>, <code>PhuongThucLCNT</code>, <code>ThoiGianThucHienGT</code>, <code>GTCoNhieuPhanLo</code></td><td><code>id</code>/<code>notifyId</code> -> <code>goiThauId</code>; <code>processApply</code>, <code>bidNo</code>, <code>bidName</code>, <code>capitalDetail</code>, <code>investField</code>, <code>bidForm</code>, <code>contractType</code>/<code>ctype</code>, <code>bidEstimatePrice</code>/<code>bidPrice</code>, <code>isDomestic</code>, <code>bidMode</code>, <code>timeBidding</code>/<code>cperiod</code>, <code>isMultiLot</code>.</td><td>Bảng trung tâm của gói thầu, nhận dữ liệu từ smart-search/detail.</td></tr>
+          <tr><td><code>ThongTinGoiThau</code></td><td><code>goiThauId</code>, <code>chuDauTuId</code>, <code>benMoiThauId</code>, <code>nhaThauId</code>, <code>QuyTrinhApDung</code>, <code>MaGoiThau</code>, <code>TenGoiThau</code>, <code>ChiTietNguonVon</code>, <code>LinhVucDauThau</code>, <code>TrangThaiThongBao</code>, <code>HinhThucLCNT</code>, <code>LoaiHopDong</code>, <code>GiaDuToanGT</code>, <code>GiaGT</code>, <code>GiaGTDD</code>, <code>TrongNuocHoacNgoaiNuoc</code>, <code>PhuongThucLCNT</code>, <code>ThoiGianThucHienGT</code>, <code>GTCoNhieuPhanLo</code></td><td><code>id</code>/<code>notifyId</code> -> <code>goiThauId</code>; <code>processApply</code>, <code>bidNo</code>, <code>bidName</code>, <code>capitalDetail</code>, <code>investField</code>, <code>statusForNotify</code> -> <code>TrangThaiThongBao</code>; <code>bidForm</code>, <code>contractType</code>/<code>ctype</code>, <code>bidEstimatePrice</code>/<code>bidPrice</code>, <code>isDomestic</code>, <code>bidMode</code>, <code>timeBidding</code>/<code>cperiod</code>, <code>isMultiLot</code>.</td><td>Bảng trung tâm của gói thầu; <code>CNTTT</code> cho biết thông báo thuộc nhóm có nhà thầu trúng thầu.</td></tr>
           <tr><td><code>ThongBaoMoiThau</code></td><td><code>tbmtId</code>, <code>goiThauId</code></td><td><code>notifyId</code>/<code>notifyNo</code> -> <code>tbmtId</code>; <code>goiThauId</code> lấy từ record gói thầu đã map.</td><td>Thông báo mời thầu, nối gói thầu với thông tin chung và HSMT.</td></tr>
           <tr><td><code>ThongTinChung</code></td><td><code>ttChungId</code>, <code>tbmtId</code></td><td>Sinh identity trong DB; FK <code>tbmtId</code> lấy từ <code>ThongBaoMoiThau</code>.</td><td>Nút cha cho các bảng con theo thông báo mời thầu.</td></tr>
           <tr><td><code>ThongTinCoBan</code></td><td><code>ttcbId</code>, <code>ttChungId</code>, <code>MaTBMT</code>, <code>NgayDangTaiThau</code></td><td><code>notifyNo</code> -> <code>MaTBMT</code>; <code>originalPublicDate</code>/<code>publicDate</code> -> <code>NgayDangTaiThau</code>.</td><td>Thông tin cơ bản của thông báo/gói thầu.</td></tr>

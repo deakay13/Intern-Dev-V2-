@@ -29,6 +29,7 @@ test("procurement field mappings match the requested business tables", () => {
     { sourceFields: ["bidName"], column: "TenGoiThau" },
     { sourceFields: ["capitalDetail"], column: "ChiTietNguonVon" },
     { sourceFields: ["investField"], column: "LinhVucDauThau" },
+    { sourceFields: ["statusForNotify"], column: "TrangThaiThongBao" },
     { sourceFields: ["bidForm"], column: "HinhThucLCNT" },
     { sourceFields: ["contractType", "ctype"], column: "LoaiHopDong" },
     { sourceFields: ["bidEstimatePrice"], column: "GiaDuToanGT" },

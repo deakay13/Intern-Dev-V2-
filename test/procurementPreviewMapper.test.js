@@ -8,7 +8,8 @@ test("maps detail JSON into procurement DB table buckets", () => {
     id: "notify-1",
     notifyId: "notify-1",
     notifyNo: "IB001",
-    bidForm: "CGTTRG"
+    bidForm: "CGTTRG",
+    statusForNotify: "CNTTT"
   }];
   const detailRecords = [{
     notifyId: "notify-1",
@@ -104,6 +105,7 @@ test("maps detail JSON into procurement DB table buckets", () => {
 
   assert.equal(mapped.sourceCounts.recordsMapped, 1);
   assert.equal(mapped.tables.ThongTinGoiThau[0].goiThauId, "bid-1");
+  assert.equal(mapped.tables.ThongTinGoiThau[0].TrangThaiThongBao, "CNTTT");
   assert.equal(mapped.tables.ThongBaoMoiThau[0].tbmtId, "notify-1");
   assert.equal(mapped.tables.ThongTinChung[0].ttChungId, 1);
   assert.equal(mapped.tables.ThongTinCoBan[0].MaTBMT, "IB001");

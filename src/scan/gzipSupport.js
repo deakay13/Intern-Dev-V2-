@@ -9,7 +9,11 @@ import Bottleneck from "bottleneck";
 import { Pool, request } from "undici";
 import { getRuntimeToken } from "../auth/getRuntimeToken.js";
 import { OUTPUT_PATHS, SCAN_CONFIG } from "../config/appConfig.js";
-import { resolveProxyRoute } from "../microservices/localProxyRouter.js";
+import {
+  recordProxyFailure,
+  recordProxySuccess,
+  resolveProxyRoute
+} from "../microservices/localProxyRouter.js";
 
 const RUNTIME_TOKEN_FILE = OUTPUT_PATHS.runtimeTokenFile;
 const REQUEST_TIMEOUT_MS = SCAN_CONFIG.requestTimeoutMs;
@@ -381,6 +385,14 @@ export function requestBuffer(url, options, body) {
       response.body,
       response.headers["content-encoding"]
     );
+    if (isRetryableStatus(response.statusCode)) {
+      recordProxyFailure(route, {
+        retryable: true,
+        statusCode: response.statusCode
+      });
+    } else {
+      recordProxySuccess(route);
+    }
     return {
       statusCode: response.statusCode ?? 0,
       statusMessage: "",
@@ -389,7 +401,9 @@ export function requestBuffer(url, options, body) {
       decodedBuffer
     };
   }).catch((error) => {
-    throw normalizeRequestError(error, timeoutMs);
+    const normalizedError = normalizeRequestError(error, timeoutMs);
+    recordProxyFailure(route, normalizedError);
+    throw normalizedError;
   }).finally(() => {
     abort.clear();
   });
@@ -477,6 +491,7 @@ export async function requestGzipToFile(url, options, body, filePath, label = "r
       throw error;
     }
 
+    recordProxySuccess(route);
     return {
       statusCode: response.statusCode ?? 0,
       headers: response.headers,
@@ -485,7 +500,9 @@ export async function requestGzipToFile(url, options, body, filePath, label = "r
       contentEncoding
     };
   } catch (error) {
-    throw normalizeRequestError(error, timeoutMs);
+    const normalizedError = normalizeRequestError(error, timeoutMs);
+    recordProxyFailure(route, normalizedError);
+    throw normalizedError;
   } finally {
     abort.clear();
   }

@@ -50,6 +50,7 @@ Kiểm tra code:
 
 ```powershell
 npm test
+npm run test:coverage
 ```
 
 ## Hạ Tầng Docker Local
@@ -110,7 +111,7 @@ SCHEDULER_COMMAND=npm run pipeline:full
 SCHEDULER_RUN_ON_START=false
 SCHEDULER_POLL_MS=30000
 SCHEDULER_LOCK_STALE_MS=86400000
-SCHEDULED_PIPELINE_STEPS=streaming,hsmt:extract,hsmt:files,db:setup,db:import:procurement,db:import:contract-po
+SCHEDULED_PIPELINE_STEPS=streaming,db:setup,db:import:procurement,db:import:contract-po
 ```
 
 CronJob dọn log dùng cấu hình riêng để không phụ thuộc lịch crawl:
@@ -135,7 +136,7 @@ Chạy CronJob bằng Docker:
 docker compose --profile streaming up -d rabbitmq redis scheduler-service
 ```
 
-Trong Docker, `scheduler-service` override `SCHEDULED_PIPELINE_STREAMING_COMMAND=npm run pipeline:streaming:local` để không gọi Docker từ trong Docker. Nếu chỉ muốn scheduler crawl gzip mà không setup/import DB, rút gọn `SCHEDULED_PIPELINE_STEPS` còn `streaming,hsmt:extract,hsmt:files` hoặc chỉ `streaming`.
+Trong Docker, `scheduler-service` override `SCHEDULED_PIPELINE_STREAMING_COMMAND=npm run pipeline:streaming:local` để không gọi Docker từ trong Docker. Nếu chỉ muốn scheduler crawl gzip mà không setup/import DB, rút gọn `SCHEDULED_PIPELINE_STEPS` còn `streaming`.
 
 Thứ tự runtime:
 
@@ -151,6 +152,7 @@ auth-redis-service
 -> lọc record mới hoặc record cũ đã cập nhật rồi publish task sang queue detail/contractor-result/hoso ngay
 -> Luồng 3.1 detail gom đủ batch detail-ready rồi publish một hsmt batch
 -> Luồng 5 nhận batch và tự tải HSMT theo cấu hình HSMT trong .env
+-> Luồng 5.1/5.2 chạy ngay khi Detail + HSMT xong; không chờ Luồng 4 Ho-so drain hết
 -> worker nhận task và tải gzip song song khi Luồng 2 vẫn đang tải batch sau
 -> publisher gửi done message cho detail/contractor-result/hoso
 -> detail worker gửi done message cho hsmt sau khi drain xong detail queue
@@ -163,7 +165,9 @@ Các biến chính:
 - `STREAMING_DETAIL_HSMT_BATCH_SIZE=100`: số detail record Luồng 3.1 gom lại trước khi publish một batch HSMT cho Luồng 5.
 - `STREAMING_PURGE_QUEUES_ON_START=true`: xóa task cũ trước run mới.
 - `STREAMING_WORKER_STOP_ON_DONE=true`: worker tự dừng khi nhận message `done`.
-- `RABBITMQ_PREFETCH=10`: số message một worker được giữ chưa ack; riêng HSMT streaming dùng prefetch `1` để request HSMT không vượt cấu hình HSMT trong `.env`.
+- `RABBITMQ_PREFETCH=3`: số message mặc định một worker được giữ chưa ack. Có thể tách theo worker bằng `RABBITMQ_PREFETCH_DETAIL`, `RABBITMQ_PREFETCH_CONTRACTOR_RESULT`, `RABBITMQ_PREFETCH_HOSO`, `RABBITMQ_PREFETCH_HSMT`; profile hiện tại giữ HSMT `1` và hoso `2` để tránh nghẽn proxy.
+- `PROXY_MANAGER_FAILURE_THRESHOLD=2`: proxy bị lỗi retryable đủ 2 lần liên tiếp sẽ bị đưa vào cooldown.
+- `PROXY_MANAGER_DEFAULT_COOLDOWN_MS=180000`: proxy đang cooldown bị bỏ qua trong round-robin; nếu toàn bộ proxy đều cooldown thì worker fallback direct để tránh timeout dây chuyền.
 
 Luồng 2 incremental:
 
@@ -180,6 +184,9 @@ Ghi chú vận hành:
 - Luồng 3.2 worker tải contractor-result theo task riêng.
 - Luồng 4 worker tải Contract PO list và detail theo từng `notifyNo`.
 - Luồng 5 worker nhận batch HSMT từ Luồng 3.1 sau khi một cục detail đã sẵn sàng, rồi chạy theo `HSMT_CONCURRENCY_PER_GROUP` và `HSMT_REQUEST_DELAY_MS`.
+- Luồng 5.1/5.2 chỉ phụ thuộc HSMT gzip, nên orchestration cho chạy ngay sau khi Luồng 3.1 và 5 xong; Luồng 4 có thể tiếp tục chạy song song.
+- Khi chạy `hsmt-files-service` trong Docker, endpoint tải file phải trỏ về host bằng `DOCKER_FILE_DOWNLOAD_BROWSER_PUBLIC_URL`; nếu để `localhost` trong container thì request sẽ gọi nhầm vào chính container và toàn bộ file sẽ `fetch failed`.
+- Proxy pool cho Luồng 3/3.2/4 được sắp theo latency thấp trước; proxy lỗi bị cooldown tạm thời và tự quay lại pool sau thời gian cấu hình.
 - NDJSON crawl là nguồn chính; không sinh mapped JSON lớn trong luồng chính.
 
 Các script hiện dùng:
@@ -198,6 +205,7 @@ Các script hiện dùng:
 - `npm run db:import:procurement`: đọc NDJSON crawl của Luồng 2/3, map cột cần trong DB layer và insert; dùng `-- all` để import đủ 3 nhóm.
 - `npm run db:import:contract-po`: đọc raw Contract PO NDJSON, normalize trong DB layer rồi insert `ThongTinChuYeuHopDong`, `ThongTinChiTietHopDong` và các bảng cha liên quan.
 - `npm test`: chạy test suite bằng `node --test`.
+- `npm run test:coverage`: chạy toàn bộ test và in coverage bằng Node test coverage.
 
 Nếu web bị chặn khi đang tải Luồng 4, dừng job tải web rồi chạy recovery offline:
 
@@ -261,10 +269,11 @@ src/data/json/05-hsmt/clean/tbmt-hsmt.ndjson
 src/data/json/05-hsmt/manifest.json
 src/data/json/05-hsmt/extracted/*.ndjson
 src/data/json/05-hsmt/extract-manifest.json
-src/data/json/05-hsmt/files/technical-requirement-files.json
+src/data/json/05-hsmt/files/technical-requirement-files.ndjson
 src/data/json/05-hsmt/files/technical-requirement-files-manifest.json
 src/data/json/05-hsmt/files/chunks/*.json
-src/data/json/05-hsmt/files/download/**
+src/data/json/05-hsmt/files/download/detail/IB...__file-name__fileId.ext
+src/data/json/05-hsmt/files/download/ttc-ldt/IB...__file-name__fileId.ext
 
 src/data/log/*.log
 ```
@@ -404,7 +413,7 @@ Các bảng/cột nghiệp vụ hiện được tạo:
 | `ChuDauTu` | `chuDauTuId`, `MaChuDauTu`, `TenChuDauTu` | `investorCode`, `investorName` | Danh mục chủ đầu tư. |
 | `BenMoiThau` | `benMoiThauId`, `MaBenMoiThau`, `TenBenMoiThau` | `procuringEntityCode`, `procuringEntityName` | Danh mục bên mời thầu. |
 | `NhaThau` | `nhaThauId`, `MaDinhDanh`, `TenNhaThau` | `contractorCode`, `winningCode`, `contractorName`, `winningContractorName` | Danh mục nhà thầu. |
-| `ThongTinGoiThau` | `goiThauId`, `chuDauTuId`, `benMoiThauId`, `nhaThauId`, `QuyTrinhApDung`, `MaGoiThau`, `TenGoiThau`, `ChiTietNguonVon`, `LinhVucDauThau`, `HinhThucLCNT`, `LoaiHopDong`, `GiaDuToanGT`, `GiaGT`, `GiaGTDD`, `TrongNuocHoacNgoaiNuoc`, `PhuongThucLCNT`, `ThoiGianThucHienGT`, `GTCoNhieuPhanLo` | `id`, `notifyId`, `bidId`, `processApply`, `bidNo`, `bidName`, `capitalDetail`, `investField`, `bidForm`, `contractType`, `ctype`, `bidEstimatePrice`, `bidPrice`, `isDomestic`, `bidMode`, `timeBidding`, `cperiod`, `isMultiLot` | Bảng trung tâm của gói thầu. |
+| `ThongTinGoiThau` | `goiThauId`, `chuDauTuId`, `benMoiThauId`, `nhaThauId`, `QuyTrinhApDung`, `MaGoiThau`, `TenGoiThau`, `ChiTietNguonVon`, `LinhVucDauThau`, `TrangThaiThongBao`, `HinhThucLCNT`, `LoaiHopDong`, `GiaDuToanGT`, `GiaGT`, `GiaGTDD`, `TrongNuocHoacNgoaiNuoc`, `PhuongThucLCNT`, `ThoiGianThucHienGT`, `GTCoNhieuPhanLo` | `id`, `notifyId`, `bidId`, `processApply`, `bidNo`, `bidName`, `capitalDetail`, `investField`, `statusForNotify`, `bidForm`, `contractType`, `ctype`, `bidEstimatePrice`, `bidPrice`, `isDomestic`, `bidMode`, `timeBidding`, `cperiod`, `isMultiLot` | Bảng trung tâm của gói thầu; `statusForNotify=CNTTT` được lưu vào `TrangThaiThongBao`. |
 | `ThongBaoMoiThau` | `tbmtId`, `goiThauId` | `notifyId`, `notifyNo` | Thông báo mời thầu, nối gói thầu với thông tin chung và HSMT. |
 | `ThongTinChung` | `ttChungId`, `tbmtId` | Sinh identity trong DB, FK từ `ThongBaoMoiThau` | Nút cha cho các bảng con theo thông báo mời thầu. |
 | `ThongTinCoBan` | `ttcbId`, `ttChungId`, `MaTBMT`, `NgayDangTaiThau` | `notifyNo`, `originalPublicDate`, `publicDate` | Thông tin cơ bản của thông báo/gói thầu. |
@@ -465,10 +474,10 @@ SCAN_EARLY_EXIT_ON_EXISTING=true
 BID_CLOSE_DATE_TO=now
 
 DETAIL_FORCE_REFRESH=false
-DETAIL_GROUP_PARALLELISM=3
-DETAIL_CONCURRENCY_PER_GROUP=3
+DETAIL_GROUP_PARALLELISM=2
+DETAIL_CONCURRENCY_PER_GROUP=2
 DETAIL_REDISTRIBUTE_IDLE_GROUP_CONCURRENCY=true
-DETAIL_REQUEST_DELAY_MS=150
+DETAIL_REQUEST_DELAY_MS=250
 DETAIL_MAX_ATTEMPTS=12
 DETAIL_COOLDOWN_MS=180000
 DETAIL_COOLDOWN_EVERY_FAILURES=3
@@ -476,14 +485,14 @@ DETAIL_CONTRACTOR_RESULT_ENABLED=true
 DETAIL_CONTRACTOR_RESULT_FORCE_REFRESH=false
 DETAIL_CONTRACTOR_RESULT_REQUIRED=false
 
-CONTRACT_PO_CONCURRENCY=6
-CONTRACT_PO_REQUEST_DELAY_MS=100
+CONTRACT_PO_CONCURRENCY=3
+CONTRACT_PO_REQUEST_DELAY_MS=250
 CONTRACT_PO_PIPELINE_ENABLED=true
 CONTRACT_PO_SOURCE_MODE=filtered-list-discovery
-CONTRACT_PO_LIST_CONCURRENCY=6
-CONTRACT_PO_DETAIL_CONCURRENCY=6
-CONTRACT_PO_LIST_REQUEST_DELAY_MS=100
-CONTRACT_PO_DETAIL_REQUEST_DELAY_MS=100
+CONTRACT_PO_LIST_CONCURRENCY=3
+CONTRACT_PO_DETAIL_CONCURRENCY=3
+CONTRACT_PO_LIST_REQUEST_DELAY_MS=250
+CONTRACT_PO_DETAIL_REQUEST_DELAY_MS=250
 CONTRACT_PO_FORCE_REFRESH=false
 CONTRACT_PO_MAX_ATTEMPTS=12
 CONTRACT_PO_COOLDOWN_MS=180000
@@ -511,17 +520,17 @@ Ghi chú:
 - `ADAPTIVE_STABLE_SUCCESSES=25`: sau số request ổn định này, scheduler tăng nhẹ concurrency nếu còn dưới trần.
 - `ADAPTIVE_SHORT_COOLDOWN_MS=60000`: cooldown lần đầu dùng nghỉ ngắn; nếu lỗi tiếp diễn mới dùng cooldown dài của từng luồng.
 - `DETAIL_FORCE_REFRESH=false`: detail dùng lại gzip hợp lệ đã có và chỉ tải record mới/thiếu/hỏng.
-- `DETAIL_GROUP_PARALLELISM=3`: chạy cùng lúc 3 nhóm detail.
-- `DETAIL_CONCURRENCY_PER_GROUP=3`: mỗi nhóm khởi đầu tối đa 3 request song song.
+- `DETAIL_GROUP_PARALLELISM=2`: chạy tối đa 2 nhóm detail cùng lúc trong script đơn để tránh đẩy quá nhiều request qua proxy.
+- `DETAIL_CONCURRENCY_PER_GROUP=2`: mỗi nhóm khởi đầu tối đa 2 request song song.
 - `DETAIL_REDISTRIBUTE_IDLE_GROUP_CONCURRENCY=true`: khi nhóm nhỏ xong, slot rảnh được dồn cho nhóm còn nhiều record; detail chính dồn sang `ttc-ldt`, contractor-result dồn sang `detail`, tổng vẫn không vượt `DETAIL_GROUP_PARALLELISM * DETAIL_CONCURRENCY_PER_GROUP`.
-- `DETAIL_REQUEST_DELAY_MS=150`: giãn nhịp gọi endpoint detail và contractor-result để giảm nguy cơ bị chặn.
+- `DETAIL_REQUEST_DELAY_MS=250`: giãn nhịp gọi endpoint detail và contractor-result để giảm nguy cơ bị chặn.
 - `DETAIL_CONTRACTOR_RESULT_ENABLED=true`: sau detail hiện tại, Luồng 3 tải thêm contractor-result cho kết quả nhà thầu.
 - `DETAIL_CONTRACTOR_RESULT_REQUIRED=false`: nếu endpoint mới lỗi sau retry, Luồng 3 vẫn giữ detail chính và ghi lỗi trong raw/manifest.
 - `CONTRACT_PO_PIPELINE_ENABLED=true`: giữ bật Luồng 4 Contract PO dạng pipeline.
 - `CONTRACT_PO_SOURCE_MODE=filtered-list-discovery`: Luồng 4 đọc `filtered.ndjson`, gọi list theo `notifyNo`, bỏ response rỗng và đẩy contract có dữ liệu sang detail queue.
-- `CONTRACT_PO_CONCURRENCY=10` và `CONTRACT_PO_REQUEST_DELAY_MS=100`: cấu hình mặc định dùng chung nếu không tách list/detail.
-- `CONTRACT_PO_LIST_CONCURRENCY=10` và `CONTRACT_PO_LIST_REQUEST_DELAY_MS=100`: nhóm worker gọi `list-contract-for-po`.
-- `CONTRACT_PO_DETAIL_CONCURRENCY=10` và `CONTRACT_PO_DETAIL_REQUEST_DELAY_MS=100`: nhóm worker gọi `detail-by-id-for-po`.
+- `CONTRACT_PO_CONCURRENCY=3` và `CONTRACT_PO_REQUEST_DELAY_MS=250`: cấu hình mặc định dùng chung nếu không tách list/detail.
+- `CONTRACT_PO_LIST_CONCURRENCY=3` và `CONTRACT_PO_LIST_REQUEST_DELAY_MS=250`: nhóm worker gọi `list-contract-for-po`.
+- `CONTRACT_PO_DETAIL_CONCURRENCY=3` và `CONTRACT_PO_DETAIL_REQUEST_DELAY_MS=250`: nhóm worker gọi `detail-by-id-for-po`.
 
 ## Tối Ưu Gzip
 
@@ -530,7 +539,7 @@ Ghi chú:
 - Luồng 2 và Luồng 3 decode JSON từ response gzip để tạo NDJSON crawl/raw ngay trong job.
 - Luồng 4 tải list discovery từ `filtered.ndjson`, lưu list `.gz`/raw/clean NDJSON ở `04-ho-so/list` và đẩy contract có dữ liệu sang detail queue ngay.
 - Luồng 4 tải detail raw gzip xuống file trước, rồi mới giải nén/parse từ file để giảm việc giữ đồng thời raw buffer và decoded buffer trong RAM.
-- Với `filtered-list-discovery`, Luồng 4 chạy pipeline list/detail: list và detail có thể cùng chạy; trần hiện tại là `10` request list và `10` request detail.
+- Với `filtered-list-discovery`, Luồng 4 chạy pipeline list/detail: list và detail có thể cùng chạy; trần an toàn hiện tại là `3` request list và `3` request detail.
 - Adaptive concurrency chỉ thay đổi tốc độ trong phạm vi trần `.env`; nó không vượt quá `DETAIL_CONCURRENCY_PER_GROUP`. Pha detail Contract PO dùng số worker cố định theo `CONTRACT_PO_DETAIL_CONCURRENCY`.
 
 ## Cấu Trúc Code

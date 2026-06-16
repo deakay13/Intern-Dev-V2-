@@ -1,6 +1,8 @@
-import { createWriteStream } from "fs";
+import { createReadStream, createWriteStream } from "fs";
 import fs from "fs/promises";
 import { dirname, join } from "path";
+import { once } from "events";
+import { createInterface } from "readline";
 import { Readable } from "stream";
 import { pipeline } from "stream/promises";
 import { fileURLToPath } from "url";
@@ -29,7 +31,7 @@ const CONCURRENCY = SCAN_CONFIG.hsmtFileDownloadConcurrency;
 const DELAY_MS = Math.max(0, SCAN_CONFIG.hsmtFileDownloadDelayMs);
 const MAX_ATTEMPTS = SCAN_CONFIG.hsmtMaxAttempts;
 const CHUNK_SIZE = SCAN_CONFIG.hsmtFileDownloadChunkSize;
-const LIST_FILE = join(OUTPUT_PATHS.hsmtFileDir, "technical-requirement-files.json");
+const LIST_FILE = join(OUTPUT_PATHS.hsmtFileDir, "technical-requirement-files.ndjson");
 const MANIFEST_FILE = join(OUTPUT_PATHS.hsmtFileDir, "technical-requirement-files-manifest.json");
 
 function normalizedText(value) {
@@ -69,13 +71,13 @@ function extensionFromFileName(fileName) {
   return match ? match[1].toLowerCase() : "no-extension";
 }
 
-function outputPathForFile(file) {
+export function outputPathForFile(file) {
   const baseName = `${safeGroupFileName(file.fileNameBase)}.${file.extension}`;
+  const flatFileName = `${safeGroupFileName(file.notifyNo)}__${baseName}`;
   return join(
     OUTPUT_PATHS.hsmtFileDownloadDir,
     file.group,
-    safeGroupFileName(file.notifyNo),
-    baseName
+    flatFileName
   );
 }
 
@@ -122,22 +124,67 @@ function parseFormValue(value) {
   return JSON.parse(value);
 }
 
+async function writeStreamChunk(stream, chunk) {
+  if (!stream.write(chunk)) {
+    await once(stream, "drain");
+  }
+}
+
+async function writeNdjsonStream(filePath, rows) {
+  await fs.mkdir(dirname(filePath), { recursive: true });
+  const stream = createWriteStream(filePath, { encoding: "utf-8" });
+  try {
+    for (const row of rows) {
+      await writeStreamChunk(stream, `${JSON.stringify(row)}\n`);
+    }
+  } finally {
+    stream.end();
+    await once(stream, "finish").catch(() => {});
+  }
+}
+
+async function* readNdjsonStream(filePath) {
+  const input = createReadStream(filePath, { encoding: "utf-8" });
+  const lines = createInterface({ input, crlfDelay: Infinity });
+  try {
+    for await (const line of lines) {
+      const trimmed = line.trim();
+      if (trimmed) {
+        yield JSON.parse(trimmed);
+      }
+    }
+  } finally {
+    lines.close();
+    input.destroy();
+  }
+}
+
+async function* readSourceRecords(filePath) {
+  if (String(filePath).toLowerCase().endsWith(".ndjson")) {
+    yield* readNdjsonStream(filePath);
+    return;
+  }
+  for (const row of await readRecordsFile(filePath)) {
+    yield row;
+  }
+}
+
 export async function collectHsmtTechnicalFiles() {
   const files = [];
   const groups = {};
 
   for (const source of GROUP_SOURCES) {
-    const rows = await readRecordsFile(source.file);
     const groupSummary = {
       sourceFile: source.file,
-      sourceRows: rows.length,
+      sourceRows: 0,
       parsedFormValue: 0,
       parseFailed: 0,
       skippedByChapter: 0,
       files: 0
     };
 
-    for (const row of rows) {
+    for await (const row of readSourceRecords(source.file)) {
+      groupSummary.sourceRows += 1;
       for (const dto of row.hsmt?.bidoInvBiddingDTO ?? []) {
         if (!source.allowedChapterCodes.has(String(dto?.chapterCode ?? ""))) {
           groupSummary.skippedByChapter += 1;
@@ -377,7 +424,7 @@ export async function downloadHsmtTechnicalFiles({ dryRun = false, limit = 0 } =
     const chunks = splitChunks(selectedFiles, CHUNK_SIZE);
     const runtime = dryRun ? null : await readOrCreateRuntimeToken();
     await fs.mkdir(OUTPUT_PATHS.hsmtFileDir, { recursive: true });
-    await writeJson(LIST_FILE, selectedFiles);
+    await writeNdjsonStream(LIST_FILE, selectedFiles);
     await writeChunkFiles(chunks);
 
     const summary = {
@@ -409,7 +456,6 @@ export async function downloadHsmtTechnicalFiles({ dryRun = false, limit = 0 } =
     };
 
     if (!dryRun) {
-      const results = [];
       for (const chunk of chunks) {
         await logger.info("hsmt technical file chunk started", {
           chunkIndex: chunk.chunkIndex,
@@ -430,18 +476,20 @@ export async function downloadHsmtTechnicalFiles({ dryRun = false, limit = 0 } =
           }
         });
 
-        results.push(...chunkResults);
         const chunkSummary = summary.chunks[chunk.chunkIndex];
         chunkSummary.downloaded = chunkResults.filter((result) => !result.failed && !result.skipped).length;
         chunkSummary.skipped = chunkResults.filter((result) => !result.failed && result.skipped).length;
         chunkSummary.failed = chunkResults.filter((result) => result.failed).length;
+        summary.downloaded += chunkSummary.downloaded;
+        summary.skipped += chunkSummary.skipped;
+        summary.failed += chunkSummary.failed;
+        if (summary.failedFiles.length < 50) {
+          summary.failedFiles.push(...chunkResults
+            .filter((result) => result.failed)
+            .slice(0, 50 - summary.failedFiles.length));
+        }
         await logger.info("hsmt technical file chunk finished", chunkSummary);
       }
-
-      summary.downloaded = results.filter((result) => !result.failed && !result.skipped).length;
-      summary.skipped = results.filter((result) => !result.failed && result.skipped).length;
-      summary.failed = results.filter((result) => result.failed).length;
-      summary.failedFiles = results.filter((result) => result.failed).slice(0, 50);
     }
 
     summary.speed = durationSummary(startedAt);
@@ -457,6 +505,20 @@ export async function downloadHsmtTechnicalFiles({ dryRun = false, limit = 0 } =
   }
 }
 
+function terminalSummary(summary) {
+  return {
+    status: "success",
+    manifestFile: summary.manifestFile,
+    listFile: summary.listFile,
+    downloadUrl: summary.downloadUrl,
+    totalFiles: summary.files.totalFiles,
+    downloaded: summary.downloaded,
+    skipped: summary.skipped,
+    failed: summary.failed,
+    durationMinutes: summary.speed?.durationMinutes ?? null
+  };
+}
+
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const limitArg = process.argv.find((arg) => arg.startsWith("--limit="));
   const limit = limitArg ? Number.parseInt(limitArg.split("=")[1] ?? "", 10) : 0;
@@ -465,7 +527,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     limit: Number.isInteger(limit) && limit > 0 ? limit : 0
   })
     .then((summary) => {
-      console.log(JSON.stringify(summary, null, 2));
+      console.log(JSON.stringify(terminalSummary(summary), null, 2));
     })
     .catch((error) => {
       console.error(`HSMT technical file download failed: ${error.message}`);

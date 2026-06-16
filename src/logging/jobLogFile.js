@@ -46,13 +46,19 @@ export function durationSummary(startedAt, finishedAt = new Date()) {
 }
 
 export function errorSummary(error) {
-  return {
+  const cause = error?.cause;
+  const summary = {
     name: error?.name ?? "Error",
     message: error?.message ?? String(error),
-    code: error?.code ?? null,
+    code: error?.code ?? cause?.code ?? null,
     statusCode: error?.statusCode ?? null,
     retryable: Boolean(error?.retryable)
   };
+  if (cause) {
+    summary.causeName = cause.name ?? null;
+    summary.causeMessage = cause.message ?? null;
+  }
+  return summary;
 }
 
 export async function writeJobResult(logger, status, summary = {}) {

@@ -15,3 +15,17 @@ test("database setup SQL creates the configured schema only when missing", () =>
   assert.match(sql, /IF SCHEMA_ID\(N'dbo'\) IS NULL/);
   assert.match(sql, /CREATE SCHEMA \[dbo\]/);
 });
+
+test("database setup SQL escapes literals and validates identifiers", () => {
+  const databaseSql = createDatabaseSql("Ware_House");
+  assert.match(databaseSql, /IF DB_ID\(N'Ware_House'\) IS NULL/);
+  assert.match(databaseSql, /CREATE DATABASE \[Ware_House\]/);
+
+  const schemaSql = createSchemaSql("crawl_schema");
+  assert.match(schemaSql, /IF SCHEMA_ID\(N'crawl_schema'\) IS NULL/);
+  assert.match(schemaSql, /CREATE SCHEMA \[crawl_schema\]/);
+
+  assert.throws(() => createDatabaseSql("Ware'House"), /must contain only/);
+  assert.throws(() => createDatabaseSql("WareHouse];DROP"), /must contain only/);
+  assert.throws(() => createSchemaSql("crawl schema"), /must contain only/);
+});

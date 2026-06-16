@@ -220,6 +220,7 @@ const TABLE_DEFINITIONS = [
       "[TenGoiThau] NVARCHAR(MAX) NULL",
       "[ChiTietNguonVon] NVARCHAR(MAX) NULL",
       "[LinhVucDauThau] NVARCHAR(100) NULL",
+      "[TrangThaiThongBao] NVARCHAR(50) NULL",
       "[HinhThucLCNT] NVARCHAR(255) NULL",
       "[LoaiHopDong] NVARCHAR(100) NULL",
       "[GiaDuToanGT] DECIMAL(18,2) NULL",
@@ -455,6 +456,12 @@ const FOREIGN_KEYS = [
 ];
 
 const TABLE_MIGRATIONS = [
+  {
+    table: TABLES.thongTinGoiThau,
+    addColumns: [
+      { name: "TrangThaiThongBao", definition: "[TrangThaiThongBao] NVARCHAR(50) NULL" }
+    ]
+  },
   {
     table: TABLES.thongTinChuYeuHopDong,
     dropConstraints: [

@@ -69,6 +69,11 @@ function expectedTaskCount(workerType, stats = {}) {
   return 0;
 }
 
+function workerPrefetch(workerType) {
+  return MICROSERVICES_CONFIG.rabbitMq.workerPrefetch?.[workerType]
+    ?? MICROSERVICES_CONFIG.rabbitMq.prefetch;
+}
+
 function buildHsmtBatchItem(task, detailResult) {
   const detailJson = detailResult?.detailJson;
   const detailFields = detailJson
@@ -246,6 +251,8 @@ export async function runStreamingWorker(workerType) {
     }
     hsmtBatchNumber += 1;
     const records = hsmtBatchBuffer.splice(0, hsmtBatchBuffer.length);
+    // Detail is the only worker that can enrich HSMT payloads, so it emits
+    // batch tasks for Luong 5 after enough detail rows are ready.
     publishJsonTask(rabbit.channel, STREAMING_ROUTING_KEYS.hsmt, {
       type: "batch",
       worker: "hsmt",
@@ -293,15 +300,15 @@ export async function runStreamingWorker(workerType) {
   try {
     const { runtime, source: tokenSource } = await readRuntimeTokenFromRedis();
     rabbit = await connectRabbitMq();
-    if (workerType === "hsmt") {
-      await rabbit.channel.prefetch(1);
-    }
+    const prefetch = workerPrefetch(workerType);
+    await rabbit.channel.prefetch(prefetch);
     await assertStreamingTopology(rabbit.channel);
 
     await logger.info("streaming worker started", {
       workerType,
       queueName,
       tokenSource,
+      prefetch,
       stopOnDone: MICROSERVICES_CONFIG.streaming.workerStopOnDone
     });
     progress.update(`consuming ${queueName}`);

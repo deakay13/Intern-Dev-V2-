@@ -8,6 +8,8 @@ const DEFAULT_STEPS = [
 ];
 
 const STEP_COMMANDS = {
+  // The default streaming command already includes HSMT extract/files.
+  // The explicit hsmt:* steps remain available for recovery/custom schedules.
   streaming: () => process.env.SCHEDULED_PIPELINE_STREAMING_COMMAND || "npm run services:streaming",
   "hsmt:extract": () => "npm run scan:gzip:hsmt:extract",
   "hsmt:files": () => "npm run scan:gzip:hsmt:files",

@@ -39,7 +39,8 @@
     "infra:check": "node src/microservices/checkInfra.js",
     "services:build": "docker compose build auth-redis-service",
     "services:streaming": "node src/microservices/runStreamingDockerPipeline.js",
-    "test": "node --test"
+    "test": "node --test",
+    "test:coverage": "node --test --experimental-test-coverage"
   },
   "keywords": [],
   "author": "DuyKhang",

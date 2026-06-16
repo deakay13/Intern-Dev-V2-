@@ -1,8 +1,11 @@
 node_modules
 src/data
 .git
+.github
+agents
 .env
 .env.*
 *.log
 *.gz
 *.zip
+microservices-pipeline-diagram.html

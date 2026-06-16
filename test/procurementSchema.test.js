@@ -151,6 +151,7 @@ test("procurement schema uses mapped columns for requested tables only", () => {
   assert.match(goiThau, /\[TenGoiThau\] NVARCHAR\(MAX\) NULL/);
   assert.match(goiThau, /\[ChiTietNguonVon\] NVARCHAR\(MAX\) NULL/);
   assert.match(goiThau, /\[LinhVucDauThau\] NVARCHAR\(100\) NULL/);
+  assert.match(goiThau, /\[TrangThaiThongBao\] NVARCHAR\(50\) NULL/);
   assert.match(goiThau, /\[HinhThucLCNT\] NVARCHAR\(255\) NULL/);
   assert.match(goiThau, /\[LoaiHopDong\] NVARCHAR\(100\) NULL/);
   assert.match(goiThau, /\[GiaDuToanGT\] DECIMAL\(18,2\) NULL/);
@@ -262,6 +263,7 @@ test("procurement schema migrates existing contract summary columns", () => {
   assert.match(sql, /ALTER TABLE \[dbo\]\.\[ThongTinChuYeuHopDong\] ADD \[SoHieuHopDong\] NVARCHAR\(100\) NULL/);
   assert.match(sql, /ALTER TABLE \[dbo\]\.\[ThongTinChuYeuHopDong\] ADD \[NgayKiHopDong\] DATETIME NULL/);
   assert.match(sql, /ALTER TABLE \[dbo\]\.\[ThongTinChuYeuHopDong\] ADD \[TrangThaihopDong\] NVARCHAR\(100\) NULL/);
+  assert.match(sql, /ALTER TABLE \[dbo\]\.\[ThongTinGoiThau\] ADD \[TrangThaiThongBao\] NVARCHAR\(50\) NULL/);
   assert.match(sql, /ALTER TABLE \[dbo\]\.\[ThongTinChuYeuHopDong\] DROP CONSTRAINT \[UQ_hopdong_goithau\]/);
   assert.match(sql, /ALTER TABLE \[dbo\]\.\[ThongTinChuYeuHopDong\] DROP COLUMN \[loai_hop_dong\]/);
   assert.match(sql, /ALTER TABLE \[dbo\]\.\[ThongTinChuYeuHopDong\] DROP COLUMN \[thoi_gian_thuc_hien_goi_thau\]/);

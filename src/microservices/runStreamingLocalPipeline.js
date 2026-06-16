@@ -1,10 +1,10 @@
 import { spawn } from "node:child_process";
 
 const WORKER_SCRIPTS = [
-  "stream:worker:detail",
-  "stream:worker:contractor-result",
-  "stream:worker:hoso",
-  "stream:worker:hsmt"
+  { key: "detail", script: "stream:worker:detail" },
+  { key: "contractorResult", script: "stream:worker:contractor-result" },
+  { key: "hoso", script: "stream:worker:hoso" },
+  { key: "hsmt", script: "stream:worker:hsmt" }
 ];
 
 const POST_STREAMING_SCRIPTS = [
@@ -61,13 +61,25 @@ function stopWorkers(workers) {
 export async function runStreamingLocalPipeline() {
   await runNpmScript("auth:token:redis");
 
-  const workers = WORKER_SCRIPTS.map(startNpmScript);
+  const workers = WORKER_SCRIPTS.map(({ key, script }) => ({
+    key,
+    ...startNpmScript(script)
+  }));
+  const workerByKey = Object.fromEntries(workers.map((worker) => [worker.key, worker]));
+  const allWorkersDone = Promise.all(workers.map((worker) => worker.done));
+  const hsmtWorkersDone = Promise.all([
+    workerByKey.detail.done,
+    workerByKey.hsmt.done
+  ]);
   try {
     await runNpmScript("stream:bulk");
-    await Promise.all(workers.map((worker) => worker.done));
+    // Keep local pipeline behavior aligned with Docker streaming:
+    // HSMT post jobs can run as soon as Detail -> HSMT is complete.
+    await Promise.race([hsmtWorkersDone, allWorkersDone]);
     for (const script of POST_STREAMING_SCRIPTS) {
       await runNpmScript(script);
     }
+    await allWorkersDone;
   } catch (error) {
     stopWorkers(workers);
     throw error;

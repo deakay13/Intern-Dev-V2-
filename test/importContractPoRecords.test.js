@@ -51,6 +51,7 @@ test("maps Contract PO aliases kept from smart-search into database fields", () 
       bidId: "bid-1",
       winningCode: ["NT001"],
       winningContractorName: ["Nha thau smart"],
+      statusForNotify: "CNTTT",
       ctName: "Hop dong smart",
       ctPriceAfter: 220
     }],
@@ -65,6 +66,7 @@ test("maps Contract PO aliases kept from smart-search into database fields", () 
 
   assert.deepEqual(mapped.nhaThau.MaDinhDanh, ["NT001"]);
   assert.deepEqual(mapped.nhaThau.TenNhaThau, ["Nha thau smart"]);
+  assert.equal(mapped.goiThau.TrangThaiThongBao, "CNTTT");
   assert.equal(mapped.chiTietHopDong.TenHopDong, "Hop dong smart");
   assert.equal(mapped.chiTietHopDong.GiaSauThue_VNĐ, 220);
 });
@@ -96,4 +98,33 @@ test("maps Contract PO raw rows into clean rows before database import", () => {
     notifyNo: "IB001",
     winningCode: ["NT001"]
   });
+});
+
+test("maps failed Contract PO raw rows without trying to extract detail", () => {
+  const [clean] = mapContractPoRawRowsToCleanRows([{
+    notifyNo: "IB002",
+    listContract: { id: "contract-2" },
+    filePath: "contract-2.gz",
+    skipped: true,
+    failed: true,
+    error: { message: "download failed" }
+  }]);
+
+  assert.deepEqual(clean, {
+    contractId: "contract-2",
+    notifyNo: "IB002",
+    sourceNotifyNo: "IB002",
+    sourceRecords: [],
+    listContract: { id: "contract-2" },
+    filePath: "contract-2.gz",
+    skipped: true,
+    bytes: 0,
+    failed: true,
+    error: { message: "download failed" },
+    detail: null
+  });
+});
+
+test("rejects non-array Contract PO raw rows", () => {
+  assert.throws(() => mapContractPoRawRowsToCleanRows({}), /must be an array/);
 });

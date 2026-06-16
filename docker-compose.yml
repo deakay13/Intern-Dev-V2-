@@ -102,6 +102,7 @@ services:
     environment:
       DEPLOYMENT_MODE: docker-compose-streaming
       SERVICE_NAME: hsmt-files-service
+      FILE_DOWNLOAD_BROWSER_PUBLIC_URL: ${DOCKER_FILE_DOWNLOAD_BROWSER_PUBLIC_URL:-http://host.docker.internal:1234/api/download/file/browser/public?fileId=}
       REDIS_URL: redis://redis:6379/0
       RABBITMQ_URL: amqp://${RABBITMQ_DEFAULT_USER:-guest}:${RABBITMQ_DEFAULT_PASS:-guest}@rabbitmq:5672
     command: ["npm", "run", "scan:gzip:hsmt:files"]

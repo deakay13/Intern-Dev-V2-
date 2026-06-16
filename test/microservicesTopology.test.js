@@ -34,16 +34,20 @@ test("microservices topology keeps existing request and delay configuration", ()
   assert.equal(bulk.runtime.concurrency, SCAN_CONFIG.concurrency);
   assert.equal(detail.runtime.concurrencyPerGroup, SCAN_CONFIG.detailConcurrencyPerGroup);
   assert.equal(detail.runtime.requestDelayMs, SCAN_CONFIG.detailRequestDelayMs);
+  assert.equal(detail.runtime.prefetch, MICROSERVICES_CONFIG.rabbitMq.workerPrefetch.detail);
   assert.equal(detail.runtime.hsmtBatchSize, MICROSERVICES_CONFIG.streaming.detailHsmtBatchSize);
   assert.equal(contractorResult.runtime.concurrencyPerGroup, SCAN_CONFIG.detailConcurrencyPerGroup);
   assert.equal(contractorResult.runtime.requestDelayMs, SCAN_CONFIG.detailRequestDelayMs);
+  assert.equal(contractorResult.runtime.prefetch, MICROSERVICES_CONFIG.rabbitMq.workerPrefetch.contractorResult);
   assert.equal(hoso.runtime.listConcurrency, SCAN_CONFIG.contractPoListConcurrency);
+  assert.equal(hoso.runtime.prefetch, MICROSERVICES_CONFIG.rabbitMq.workerPrefetch.hoso);
   assert.equal(hoso.runtime.detailRequestDelayMs, SCAN_CONFIG.contractPoDetailRequestDelayMs);
   assert.equal(hsmt.runtime.concurrencyPerGroup, SCAN_CONFIG.hsmtConcurrencyPerGroup);
   assert.equal(hsmt.runtime.requestDelayMs, SCAN_CONFIG.hsmtRequestDelayMs);
-  assert.equal(hsmt.runtime.batchPrefetch, 1);
+  assert.equal(hsmt.runtime.batchPrefetch, MICROSERVICES_CONFIG.rabbitMq.workerPrefetch.hsmt);
   assert.equal(hsmtFiles.runtime.concurrency, SCAN_CONFIG.hsmtFileDownloadConcurrency);
   assert.equal(hsmtFiles.runtime.requestDelayMs, SCAN_CONFIG.hsmtFileDownloadDelayMs);
+  assert.deepEqual(topology.sharedResources.rabbitMq.workerPrefetch, MICROSERVICES_CONFIG.rabbitMq.workerPrefetch);
 });
 
 test("microservices topology exposes configured queues and proxy dependencies", () => {

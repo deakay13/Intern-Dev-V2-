@@ -2,10 +2,10 @@ import { spawn } from "node:child_process";
 
 const COMPOSE = ["docker", "compose"];
 const WORKER_SERVICES = [
-  "streaming-detail-worker-service",
-  "streaming-contractor-result-worker-service",
-  "streaming-hoso-worker-service",
-  "streaming-hsmt-worker-service"
+  { key: "detail", service: "streaming-detail-worker-service" },
+  { key: "contractorResult", service: "streaming-contractor-result-worker-service" },
+  { key: "hoso", service: "streaming-hoso-worker-service" },
+  { key: "hsmt", service: "streaming-hsmt-worker-service" }
 ];
 
 const POST_STREAMING_SERVICES = [
@@ -71,13 +71,26 @@ async function main() {
   await compose("infra", ["up", "-d", "rabbitmq", "redis"]);
   await runService("auth-redis-service");
 
-  const workers = WORKER_SERVICES.map((service) => startService(service));
+  const workers = WORKER_SERVICES.map(({ key, service }) => ({
+    key,
+    service,
+    ...startService(service)
+  }));
+  const workerByKey = Object.fromEntries(workers.map((worker) => [worker.key, worker]));
+  const allWorkersDone = Promise.all(workers.map((worker) => worker.done));
+  const hsmtWorkersDone = Promise.all([
+    workerByKey.detail.done,
+    workerByKey.hsmt.done
+  ]);
   try {
     await runService("streaming-bulk-publisher-service");
-    await Promise.all(workers.map((worker) => worker.done));
+    // HSMT extract/file download only depends on Detail -> HSMT. Contract PO
+    // can keep draining in parallel because it writes a separate data tree.
+    await Promise.race([hsmtWorkersDone, allWorkersDone]);
     for (const service of POST_STREAMING_SERVICES) {
       await runService(service);
     }
+    await allWorkersDone;
   } catch (error) {
     for (const worker of workers) {
       if (!worker.child.killed) {

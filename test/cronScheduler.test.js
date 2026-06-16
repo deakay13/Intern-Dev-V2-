@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   cronMatchesDate,
-  parseCronExpression
+  parseCronExpression,
+  startCronScheduler
 } from "../src/microservices/cronScheduler.js";
+import { MICROSERVICES_CONFIG } from "../src/config/appConfig.js";
 import {
   commandForScheduledPipelineStep,
   resolveScheduledPipelineSteps
@@ -60,8 +62,6 @@ test("defaults scheduled pipeline to crawl NDJSON import without mapped JSON art
   try {
     assert.deepEqual(resolveScheduledPipelineSteps(), [
       "streaming",
-      "hsmt:extract",
-      "hsmt:files",
       "db:setup",
       "db:import:procurement",
       "db:import:contract-po"
@@ -74,4 +74,29 @@ test("defaults scheduled pipeline to crawl NDJSON import without mapped JSON art
       process.env.SCHEDULED_PIPELINE_STEPS = previous;
     }
   }
+});
+
+test("rejects malformed cron expressions and unsupported scheduled steps", () => {
+  assert.throws(() => parseCronExpression("* * * *"), /must have 5 fields/);
+  assert.throws(() => parseCronExpression("*/0 * * * *"), /Invalid cron step/);
+  assert.throws(() => parseCronExpression("60 * * * *"), /Invalid cron range/);
+  assert.throws(() => resolveScheduledPipelineSteps("streaming,unknown"), /Unsupported scheduled pipeline step/);
+  assert.throws(() => commandForScheduledPipelineStep("unknown"), /Unsupported scheduled pipeline step/);
+});
+
+test("startCronScheduler returns disabled summary without creating a schedule", async (t) => {
+  const previous = MICROSERVICES_CONFIG.scheduler.enabled;
+  const previousProgress = process.env.TERMINAL_PROGRESS;
+  MICROSERVICES_CONFIG.scheduler.enabled = false;
+  process.env.TERMINAL_PROGRESS = "false";
+  t.after(() => {
+    MICROSERVICES_CONFIG.scheduler.enabled = previous;
+    if (previousProgress === undefined) {
+      delete process.env.TERMINAL_PROGRESS;
+    } else {
+      process.env.TERMINAL_PROGRESS = previousProgress;
+    }
+  });
+
+  assert.deepEqual(await startCronScheduler(), { enabled: false });
 });

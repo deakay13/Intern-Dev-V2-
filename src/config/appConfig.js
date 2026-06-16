@@ -74,6 +74,8 @@ function toCsvList(value, fallback = "") {
     .filter(Boolean);
 }
 
+const rabbitMqPrefetch = toPositiveInt(process.env.RABBITMQ_PREFETCH, 3);
+
 export const PORTAL_ORIGIN = trimTrailingSlash(
   process.env.PORTAL_ORIGIN || "https://muasamcong.mpi.gov.vn"
 );
@@ -256,7 +258,13 @@ export const MICROSERVICES_CONFIG = {
     url: trimValue(process.env.RABBITMQ_URL, "amqp://guest:guest@localhost:5672"),
     exchange: trimValue(process.env.RABBITMQ_EXCHANGE, "msc.pipeline"),
     deadLetterExchange: trimValue(process.env.RABBITMQ_DLX, "msc.pipeline.dlx"),
-    prefetch: toPositiveInt(process.env.RABBITMQ_PREFETCH, 10),
+    prefetch: rabbitMqPrefetch,
+    workerPrefetch: {
+      detail: toPositiveInt(process.env.RABBITMQ_PREFETCH_DETAIL, rabbitMqPrefetch),
+      contractorResult: toPositiveInt(process.env.RABBITMQ_PREFETCH_CONTRACTOR_RESULT, rabbitMqPrefetch),
+      hoso: toPositiveInt(process.env.RABBITMQ_PREFETCH_HOSO, rabbitMqPrefetch),
+      hsmt: toPositiveInt(process.env.RABBITMQ_PREFETCH_HSMT, 1)
+    },
     queues: {
       bulkScanTasks: trimValue(process.env.QUEUE_BULK_SCAN_TASKS, "bulk-scan-tasks"),
       detailTasks: trimValue(process.env.QUEUE_DETAIL_TASKS, "detail-tasks"),
@@ -294,6 +302,7 @@ export const MICROSERVICES_CONFIG = {
     leaseTtlMs: toPositiveInt(process.env.PROXY_MANAGER_LEASE_TTL_MS, 300000),
     requestTimeoutMs: toPositiveInt(process.env.PROXY_MANAGER_REQUEST_TIMEOUT_MS, 10000),
     cooldownMs: toPositiveInt(process.env.PROXY_MANAGER_DEFAULT_COOLDOWN_MS, 180000),
+    failureThreshold: toPositiveInt(process.env.PROXY_MANAGER_FAILURE_THRESHOLD, 2),
     endpointQuotaKeys: toCsvList(process.env.PROXY_MANAGER_ENDPOINT_QUOTA_KEYS, "smart-search,detail,contract-po,hsmt,file-download"),
     directFlowKeys: toCsvList(process.env.PROXY_DIRECT_FLOW_KEYS, "auth,smart-search,hsmt,file-download"),
     flowPools: {

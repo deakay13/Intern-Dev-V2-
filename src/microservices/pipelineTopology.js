@@ -30,7 +30,7 @@ export const OBJECT_KEY_LAYOUT = Object.freeze({
   hosoClean: "04-ho-so/detail/clean/contract-po-detail.clean.ndjson",
   hsmtGzip: "05-hsmt/gzip/{group}/{notifyNo}.gz",
   hsmtExtracted: "05-hsmt/extracted/{group}.ndjson",
-  hsmtTechnicalFile: "05-hsmt/files/download/{group}/{notifyNo}/{fileName}__{fileId}.{ext}"
+  hsmtTechnicalFile: "05-hsmt/files/download/{group}/{notifyNo}__{fileName}__{fileId}.{ext}"
 });
 
 function queueList(queues) {
@@ -126,6 +126,7 @@ export function buildPipelineTopology({
         groupParallelism: scanConfig.detailGroupParallelism,
         concurrencyPerGroup: scanConfig.detailConcurrencyPerGroup,
         totalRequestSlots: totalDetailRequestSlots,
+        prefetch: microservicesConfig.rabbitMq.workerPrefetch.detail,
         requestDelayMs: scanConfig.detailRequestDelayMs,
         redistributeIdleGroupConcurrency: scanConfig.detailRedistributeIdleGroupConcurrency,
         hsmtBatchSize: microservicesConfig.streaming.detailHsmtBatchSize,
@@ -149,6 +150,7 @@ export function buildPipelineTopology({
         groupParallelism: scanConfig.detailGroupParallelism,
         concurrencyPerGroup: scanConfig.detailConcurrencyPerGroup,
         totalRequestSlots: totalDetailRequestSlots,
+        prefetch: microservicesConfig.rabbitMq.workerPrefetch.contractorResult,
         requestDelayMs: scanConfig.detailRequestDelayMs,
         redistributeIdleGroupConcurrency: scanConfig.detailRedistributeIdleGroupConcurrency,
         contractorResultEnabled: scanConfig.detailContractorResultEnabled
@@ -166,6 +168,7 @@ export function buildPipelineTopology({
       runtime: {
         listConcurrency: scanConfig.contractPoListConcurrency,
         detailConcurrency: scanConfig.contractPoDetailConcurrency,
+        prefetch: microservicesConfig.rabbitMq.workerPrefetch.hoso,
         listRequestDelayMs: scanConfig.contractPoListRequestDelayMs,
         detailRequestDelayMs: scanConfig.contractPoDetailRequestDelayMs,
         sourceMode: scanConfig.contractPoSourceMode
@@ -199,7 +202,7 @@ export function buildPipelineTopology({
         groupParallelism: scanConfig.hsmtGroupParallelism,
         concurrencyPerGroup: scanConfig.hsmtConcurrencyPerGroup,
         requestDelayMs: scanConfig.hsmtRequestDelayMs,
-        batchPrefetch: 1,
+        batchPrefetch: microservicesConfig.rabbitMq.workerPrefetch.hsmt,
         enabledGroups: scanConfig.hsmtEnabledGroups
       }
     }),
@@ -322,7 +325,8 @@ export function buildPipelineTopology({
       rabbitMq: {
         exchange: microservicesConfig.rabbitMq.exchange,
         deadLetterExchange: microservicesConfig.rabbitMq.deadLetterExchange,
-        prefetch: microservicesConfig.rabbitMq.prefetch
+        prefetch: microservicesConfig.rabbitMq.prefetch,
+        workerPrefetch: microservicesConfig.rabbitMq.workerPrefetch
       },
       objectStorage: {
         provider: microservicesConfig.objectStorage.provider,
