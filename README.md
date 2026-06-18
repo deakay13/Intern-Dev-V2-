@@ -210,7 +210,7 @@ Các script hiện dùng:
 - `npm run scan:gzip:hoso:extract`: không gọi web; giải nén các Contract PO `.gz` đã tải thành NDJSON raw/clean nếu cần.
 - `npm run scan:gzip:hsmt`: Luồng 5 mới, đọc `filtered.ndjson`, chia 3 nhóm theo `bidForm`, gọi 2 endpoint HSMT theo `notifyNo` và các field DTO bổ sung từ raw detail, lưu gzip thật và ghi raw/clean HSMT `.ndjson`.
 - `npm run scan:gzip:hsmt:extract`: không gọi web; giải nén các HSMT `.gz` đã tải thành NDJSON theo nhóm, rebuild raw/clean chính và ghi manifest so sánh schema `detail` với `ttc-ldt`.
-- `npm run scan:gzip:hsmt:files`: đọc HSMT NDJSON đã giải nén, lọc file `Yêu cầu kỹ thuật` có `fileId`, chia danh sách file thành chunk, gọi endpoint `FILE_DOWNLOAD_BROWSER_PUBLIC_URL` để tải binary file; thêm `-- --dry-run` để chỉ lập danh sách/chunk.
+- `npm run scan:gzip:hsmt:files`: đọc HSMT NDJSON đã giải nén và tải file YCKT/HSMT theo `FILE_DOWNLOAD_BROWSER_PUBLIC_URL`. Mặc định `HSMT_FILE_SELECTION_MODE=legacy` giữ luồng cũ: lọc file `Yêu cầu kỹ thuật`, chia chunk và tải toàn bộ file match. Dùng `HSMT_FILE_SELECTION_MODE=compare` để sinh thêm diff selector mới mà vẫn giữ hành vi tải legacy; dùng `HSMT_FILE_SELECTION_MODE=primary-yckt` để chọn primary/fallback YCKT theo role/score, tải selected source, giải nén `.zip/.rar/.7z` bằng 7-Zip nếu cần và ghi `selected-pdf` cho OCR. Có thể truyền `-- --dry-run`, `-- --limit=100` hoặc `-- --mode=compare`.
 - `npm run db:setup`: tạo database/schema/bảng nghiệp vụ nếu chưa có.
 - `npm run db:import:procurement`: đọc NDJSON crawl của Luồng 2/3, map cột cần trong DB layer và insert; dùng `-- all` để import đủ 3 nhóm.
 - `npm run db:import:contract-po`: đọc raw Contract PO NDJSON, normalize trong DB layer rồi insert `ThongTinChuYeuHopDong`, `ThongTinChiTietHopDong` và các bảng cha liên quan.
@@ -282,8 +282,18 @@ src/data/json/05-hsmt/extract-manifest.json
 src/data/json/05-hsmt/files/technical-requirement-files.ndjson
 src/data/json/05-hsmt/files/technical-requirement-files-manifest.json
 src/data/json/05-hsmt/files/chunks/technical-requirement-file-chunks.ndjson
+src/data/json/05-hsmt/files/selection/yckt-file-candidates.ndjson
+src/data/json/05-hsmt/files/selection/yckt-file-selection-manifest.ndjson
+src/data/json/05-hsmt/files/selection/yckt-file-compare.ndjson
+src/data/json/05-hsmt/files/cache/yckt-remote-info-cache.json
+src/data/json/05-hsmt/files/download/yckt-download-manifest.ndjson
+src/data/json/05-hsmt/files/download/yckt-download-failures.ndjson
+src/data/json/05-hsmt/files/download/yckt-download-skips.ndjson
+src/data/json/05-hsmt/files/download/yckt-download-journal.ndjson
 src/data/json/05-hsmt/files/download/detail/IB...__file-name__fileId.ext
 src/data/json/05-hsmt/files/download/ttc-ldt/IB...__file-name__fileId.ext
+src/data/json/05-hsmt/files/selected-source/IB...__fileId__file-name.ext
+src/data/json/05-hsmt/files/selected-pdf/IB...__fileId__file-name.pdf
 
 src/data/log/*.log
 ```
@@ -303,6 +313,7 @@ Khi chạy lại lần 2/lần 3:
 - Nếu `MERGE_MODE=replace`, `filtered.ndjson` được ghi lại theo phạm vi page hiện tại, phù hợp khi muốn chạy lại từ đầu phạm vi crawl.
 - `DETAIL_FORCE_REFRESH=false`, `DETAIL_CONTRACTOR_RESULT_FORCE_REFRESH=false`, `CONTRACT_PO_FORCE_REFRESH=false`, `HSMT_FORCE_REFRESH=false` giúp các luồng sau dùng lại gzip hợp lệ đã có và chỉ tải phần thiếu/hỏng.
 - Luồng 5.2 với `HSMT_FILE_DOWNLOAD_FORCE_REFRESH=false` sẽ bỏ qua file binary đã tải đủ.
+- Luồng 5.2 mặc định dùng `HSMT_FILE_SELECTION_MODE=legacy`. Đặt `compare` để benchmark selector YCKT mới song song với output legacy; đặt `primary-yckt` để chỉ tải primary/fallback YCKT và sinh `selected-pdf` cho OCR. Khi bật `primary-yckt` và gặp `.zip/.rar/.7z`, máy chạy script cần có 7-Zip theo `HSMT_FILE_ARCHIVE_TOOL_PATH`.
 - Import Contract PO có kiểm tra nhà thầu/gói thầu/hợp đồng đã tồn tại và bỏ qua hợp đồng trùng theo `goiThauId + SoHieuHopDong`.
 
 Lưu ý: các file `.json` cũ trong `src/data/json/**` vẫn có thể được đọc fallback trong giai đoạn chuyển đổi sang NDJSON. Run mới sẽ ghi output record dạng `.ndjson`.

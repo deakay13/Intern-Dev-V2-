@@ -10,6 +10,16 @@ import { FILE_DOWNLOAD_URLS, OUTPUT_PATHS, SCAN_CONFIG } from "../config/appConf
 import { FLOW_LOG_CONTEXTS } from "../logging/flowLogContext.js";
 import { createJobLogFile, durationSummary, errorSummary, writeJobResult } from "../logging/jobLogFile.js";
 import { readRecordsFile, readOrCreateRuntimeToken, runWithConcurrency, safeGroupFileName, writeJson } from "./gzipSupport.js";
+import {
+  YCKT_SELECTION_MODES,
+  buildYcktSelectionPlan,
+  collectYcktCandidatesFromRecord,
+  compareLegacyAndYcktSelections
+} from "./hsmtYcktFileSelector.js";
+import {
+  downloadSelectedYcktFiles,
+  ycktDownloadOutputPaths
+} from "./hsmtYcktDownloader.js";
 
 const GROUP_SOURCES = [
   {
@@ -31,9 +41,11 @@ const CONCURRENCY = SCAN_CONFIG.hsmtFileDownloadConcurrency;
 const DELAY_MS = Math.max(0, SCAN_CONFIG.hsmtFileDownloadDelayMs);
 const MAX_ATTEMPTS = SCAN_CONFIG.hsmtMaxAttempts;
 const CHUNK_SIZE = SCAN_CONFIG.hsmtFileDownloadChunkSize;
+const SELECTION_MODE = SCAN_CONFIG.hsmtFileSelectionMode;
 const LIST_FILE = join(OUTPUT_PATHS.hsmtFileDir, "technical-requirement-files.ndjson");
 const MANIFEST_FILE = join(OUTPUT_PATHS.hsmtFileDir, "technical-requirement-files-manifest.json");
 const CHUNK_FILE = OUTPUT_PATHS.hsmtFileChunkOutputFile;
+const YCKT_PATHS = ycktDownloadOutputPaths(OUTPUT_PATHS.hsmtFileDir);
 
 function normalizedText(value) {
   return String(value ?? "")
@@ -170,11 +182,11 @@ async function* readSourceRecords(filePath) {
   }
 }
 
-export async function collectHsmtTechnicalFiles() {
+export async function collectHsmtTechnicalFiles({ sources = GROUP_SOURCES } = {}) {
   const files = [];
   const groups = {};
 
-  for (const source of GROUP_SOURCES) {
+  for (const source of sources) {
     const groupSummary = {
       sourceFile: source.file,
       sourceRows: 0,
@@ -236,6 +248,51 @@ export async function collectHsmtTechnicalFiles() {
     }),
     groups
   };
+}
+
+function mergeYcktGroupStats(target, stats) {
+  target.sourceRows += stats.sourceRows ?? 0;
+  target.parsedFormValue += stats.parsedFormValue ?? 0;
+  target.parseFailed += stats.parseFailed ?? 0;
+  target.skippedByChapter += stats.skippedByChapter ?? 0;
+  target.files += stats.files ?? 0;
+}
+
+export async function collectHsmtYcktCandidates({ sources = GROUP_SOURCES } = {}) {
+  const candidates = [];
+  const groups = {};
+
+  for (const source of sources) {
+    const groupSummary = {
+      sourceFile: source.file,
+      sourceRows: 0,
+      parsedFormValue: 0,
+      parseFailed: 0,
+      skippedByChapter: 0,
+      files: 0
+    };
+    let rowIndex = 0;
+
+    for await (const row of readSourceRecords(source.file)) {
+      const collected = collectYcktCandidatesFromRecord(row, {
+        sourceGroup: source.group,
+        allowedChapterCodes: source.allowedChapterCodes,
+        rowIndex
+      });
+      mergeYcktGroupStats(groupSummary, collected.stats);
+      candidates.push(...collected.candidates);
+      rowIndex += 1;
+    }
+
+    groups[source.group] = groupSummary;
+  }
+
+  const unique = [...new Map(candidates.map((candidate) => [
+    `${candidate.packageKey}|${candidate.sourceGroup}|${candidate.dtoId}|${candidate.fileId}`,
+    candidate
+  ])).values()];
+
+  return { candidates: unique, groups };
 }
 
 function downloadUrl(fileId) {
@@ -409,13 +466,13 @@ export async function writeChunkNdjsonFile(chunks, outputFile = CHUNK_FILE, chun
   })));
 }
 
-export async function downloadHsmtTechnicalFiles({ dryRun = false, limit = 0 } = {}) {
+export async function downloadLegacyHsmtTechnicalFiles({ dryRun = false, limit = 0, collected = null } = {}) {
   const logger = await createJobLogFile("hsmt-technical-file-download", FLOW_LOG_CONTEXTS.hsmtTechnicalFiles);
   const startedAt = logger.startedAt;
 
   try {
-    const collected = await collectHsmtTechnicalFiles();
-    const selectedFiles = limit > 0 ? collected.files.slice(0, limit) : collected.files;
+    const collectedFiles = collected ?? await collectHsmtTechnicalFiles();
+    const selectedFiles = limit > 0 ? collectedFiles.files.slice(0, limit) : collectedFiles.files;
     const chunks = splitChunks(selectedFiles, CHUNK_SIZE);
     const runtime = dryRun ? null : await readOrCreateRuntimeToken();
     await fs.mkdir(OUTPUT_PATHS.hsmtFileDir, { recursive: true });
@@ -433,7 +490,7 @@ export async function downloadHsmtTechnicalFiles({ dryRun = false, limit = 0 } =
       downloadDir: OUTPUT_PATHS.hsmtFileDownloadDir,
       chunkDir: OUTPUT_PATHS.hsmtFileChunkDir,
       chunkSize: CHUNK_SIZE,
-      groups: collected.groups,
+      groups: collectedFiles.groups,
       files: summarizeFiles(selectedFiles),
       chunks: chunks.map((chunk) => ({
         chunkIndex: chunk.chunkIndex,
@@ -501,16 +558,140 @@ export async function downloadHsmtTechnicalFiles({ dryRun = false, limit = 0 } =
   }
 }
 
+function summarizeYcktSelection(plan) {
+  const rowsWithCandidate = plan.selectionRows.filter((row) => row.selectedFileId);
+  return {
+    totalCandidates: plan.candidateRows.length,
+    totalPackages: plan.totalPackages,
+    limitedPackages: plan.limitedPackages,
+    packagesWithDownloadCandidate: rowsWithCandidate.length,
+    packagesWithoutDownloadCandidate: plan.selectionRows.length - rowsWithCandidate.length
+  };
+}
+
+async function writeYcktSelectionArtifacts({
+  plan,
+  compareRows = null,
+  paths = YCKT_PATHS
+}) {
+  await writeNdjsonStream(paths.candidateFile, plan.candidateRows);
+  await writeNdjsonStream(paths.selectionManifestFile, plan.selectionRows);
+  if (compareRows) {
+    await writeNdjsonStream(paths.selectionCompareFile, compareRows);
+  }
+}
+
+async function buildYcktSelectionArtifacts({ limit = 0, legacyFiles = null } = {}) {
+  const collected = await collectHsmtYcktCandidates();
+  const plan = buildYcktSelectionPlan(collected.candidates, { limit });
+  const compareRows = legacyFiles ? compareLegacyAndYcktSelections(legacyFiles, plan.selectionRows) : null;
+  await writeYcktSelectionArtifacts({ plan, compareRows });
+  return {
+    collected,
+    plan,
+    compareRows,
+    summary: summarizeYcktSelection(plan)
+  };
+}
+
+async function downloadPrimaryYcktTechnicalFiles({ dryRun = false, limit = 0 } = {}) {
+  const logger = await createJobLogFile("hsmt-yckt-file-download", FLOW_LOG_CONTEXTS.hsmtTechnicalFiles);
+  const startedAt = logger.startedAt;
+
+  try {
+    await fs.mkdir(OUTPUT_PATHS.hsmtFileDir, { recursive: true });
+    const selection = await buildYcktSelectionArtifacts({ limit });
+    const summary = {
+      mode: YCKT_SELECTION_MODES.primaryYckt,
+      logFile: logger.filePath,
+      dryRun,
+      limit,
+      downloadUrl: FILE_DOWNLOAD_URLS.browserPublic,
+      selection: {
+        candidateFile: YCKT_PATHS.candidateFile,
+        manifestFile: YCKT_PATHS.selectionManifestFile,
+        ...selection.summary,
+        groups: selection.collected.groups
+      },
+      download: null
+    };
+
+    if (!dryRun) {
+      const runtime = await readOrCreateRuntimeToken();
+      summary.download = await downloadSelectedYcktFiles({
+        selectionRows: selection.plan.selectionRows,
+        runtime,
+        logger
+      });
+    }
+
+    summary.speed = durationSummary(startedAt);
+    await writeJson(MANIFEST_FILE, summary);
+    await logger.info("hsmt yckt file job finished", summary);
+    await writeJobResult(logger, "success", summary);
+    return summary;
+  } catch (error) {
+    const speed = durationSummary(startedAt);
+    await logger.error("hsmt yckt file job failed", { ...speed, error: errorSummary(error) });
+    await writeJobResult(logger, "failed", { ...speed, error: errorSummary(error) });
+    throw error;
+  }
+}
+
+async function compareYcktTechnicalFiles({ dryRun = false, limit = 0 } = {}) {
+  const legacyFiles = await collectHsmtTechnicalFiles();
+  const legacySummary = await downloadLegacyHsmtTechnicalFiles({ dryRun, limit, collected: legacyFiles });
+  const selectedLegacyFiles = limit > 0 ? legacyFiles.files.slice(0, limit) : legacyFiles.files;
+  const selection = await buildYcktSelectionArtifacts({ limit, legacyFiles: selectedLegacyFiles });
+
+  return {
+    ...legacySummary,
+    mode: YCKT_SELECTION_MODES.compare,
+    ycktSelection: {
+      candidateFile: YCKT_PATHS.candidateFile,
+      manifestFile: YCKT_PATHS.selectionManifestFile,
+      compareFile: YCKT_PATHS.selectionCompareFile,
+      ...selection.summary
+    }
+  };
+}
+
+export async function downloadHsmtTechnicalFiles({
+  dryRun = false,
+  limit = 0,
+  selectionMode = SELECTION_MODE,
+  modeHandlers = null
+} = {}) {
+  const handlers = modeHandlers ?? {
+    [YCKT_SELECTION_MODES.legacy]: downloadLegacyHsmtTechnicalFiles,
+    [YCKT_SELECTION_MODES.compare]: compareYcktTechnicalFiles,
+    [YCKT_SELECTION_MODES.primaryYckt]: downloadPrimaryYcktTechnicalFiles
+  };
+  const mode = String(selectionMode || YCKT_SELECTION_MODES.legacy).trim().toLowerCase();
+  if (mode === YCKT_SELECTION_MODES.legacy) {
+    return handlers[YCKT_SELECTION_MODES.legacy]({ dryRun, limit });
+  }
+  if (mode === YCKT_SELECTION_MODES.compare) {
+    return handlers[YCKT_SELECTION_MODES.compare]({ dryRun, limit });
+  }
+  if (mode === YCKT_SELECTION_MODES.primaryYckt) {
+    return handlers[YCKT_SELECTION_MODES.primaryYckt]({ dryRun, limit });
+  }
+  throw new Error(`Unsupported HSMT file selection mode: ${selectionMode}`);
+}
+
 function terminalSummary(summary) {
   return {
     status: "success",
+    mode: summary.mode ?? YCKT_SELECTION_MODES.legacy,
     manifestFile: summary.manifestFile,
     listFile: summary.listFile,
     downloadUrl: summary.downloadUrl,
-    totalFiles: summary.files.totalFiles,
-    downloaded: summary.downloaded,
-    skipped: summary.skipped,
-    failed: summary.failed,
+    totalFiles: summary.files?.totalFiles ?? summary.selection?.totalCandidates ?? null,
+    downloaded: summary.downloaded ?? summary.download?.selected ?? null,
+    skipped: summary.skipped ?? summary.download?.skipped ?? null,
+    failed: summary.failed ?? summary.download?.failed ?? null,
+    ycktSelection: summary.ycktSelection ?? summary.selection ?? null,
     durationMinutes: summary.speed?.durationMinutes ?? null
   };
 }
@@ -518,9 +699,11 @@ function terminalSummary(summary) {
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const limitArg = process.argv.find((arg) => arg.startsWith("--limit="));
   const limit = limitArg ? Number.parseInt(limitArg.split("=")[1] ?? "", 10) : 0;
+  const modeArg = process.argv.find((arg) => arg.startsWith("--mode="));
   downloadHsmtTechnicalFiles({
     dryRun: process.argv.includes("--dry-run"),
-    limit: Number.isInteger(limit) && limit > 0 ? limit : 0
+    limit: Number.isInteger(limit) && limit > 0 ? limit : 0,
+    selectionMode: modeArg ? modeArg.split("=")[1] : undefined
   })
     .then((summary) => {
       console.log(JSON.stringify(terminalSummary(summary), null, 2));

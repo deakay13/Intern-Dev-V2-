@@ -32,7 +32,11 @@ export const OBJECT_KEY_LAYOUT = Object.freeze({
   hsmtGzip: "05-hsmt/gzip/{group}/{notifyNo}.gz",
   hsmtExtracted: "05-hsmt/extracted/{group}.ndjson",
   hsmtTechnicalFileChunks: "05-hsmt/files/chunks/technical-requirement-file-chunks.ndjson",
-  hsmtTechnicalFile: "05-hsmt/files/download/{group}/{notifyNo}__{fileName}__{fileId}.{ext}"
+  hsmtTechnicalFile: "05-hsmt/files/download/{group}/{notifyNo}__{fileName}__{fileId}.{ext}",
+  hsmtYcktSelection: "05-hsmt/files/selection/yckt-file-selection-manifest.ndjson",
+  hsmtYcktSelectedSource: "05-hsmt/files/selected-source/{packageKey}__{fileId}__{fileName}",
+  hsmtYcktSelectedPdf: "05-hsmt/files/selected-pdf/{packageKey}__{fileId}__{fileName}",
+  hsmtYcktDownloadManifest: "05-hsmt/files/download/yckt-download-manifest.ndjson"
 });
 
 function queueList(queues) {
@@ -226,16 +230,25 @@ export function buildPipelineTopology({
       name: "HSMT File Download Service",
       flowNumber: "5.2",
       script: "scan:gzip:hsmt:files",
-      role: "Tai binary file yeu cau ky thuat theo fileId.",
+      role: "Tai binary file yeu cau ky thuat theo fileId; mode moi chon primary YCKT va handoff selected PDF cho OCR.",
       consumes: [queues.hsmtFileDownloadTasks],
       reads: [OBJECT_KEY_LAYOUT.hsmtExtracted],
-      writes: [OBJECT_KEY_LAYOUT.hsmtTechnicalFileChunks, OBJECT_KEY_LAYOUT.hsmtTechnicalFile],
+      writes: [
+        OBJECT_KEY_LAYOUT.hsmtTechnicalFileChunks,
+        OBJECT_KEY_LAYOUT.hsmtTechnicalFile,
+        OBJECT_KEY_LAYOUT.hsmtYcktSelection,
+        OBJECT_KEY_LAYOUT.hsmtYcktSelectedSource,
+        OBJECT_KEY_LAYOUT.hsmtYcktSelectedPdf,
+        OBJECT_KEY_LAYOUT.hsmtYcktDownloadManifest
+      ],
       usesProxy: true,
       usesRuntimeToken: true,
       runtime: {
         concurrency: scanConfig.hsmtFileDownloadConcurrency,
         requestDelayMs: scanConfig.hsmtFileDownloadDelayMs,
-        chunkSize: scanConfig.hsmtFileDownloadChunkSize
+        chunkSize: scanConfig.hsmtFileDownloadChunkSize,
+        selectionMode: scanConfig.hsmtFileSelectionMode,
+        archiveToolPath: scanConfig.hsmtFileArchiveToolPath
       }
     }),
     service(MICROSERVICE_IDS.mapping, {

@@ -67,6 +67,11 @@ function toMergeMode(value, fallback = "incremental") {
   return ["incremental", "replace"].includes(normalized) ? normalized : fallback;
 }
 
+function toStringChoice(value, allowedValues, fallback) {
+  const normalized = String(value || fallback).trim().toLowerCase();
+  return allowedValues.includes(normalized) ? normalized : fallback;
+}
+
 function toCsvList(value, fallback = "") {
   return String(value || fallback)
     .split(",")
@@ -191,7 +196,16 @@ export const SCAN_CONFIG = {
   hsmtFileDownloadConcurrency: toPositiveInt(process.env.HSMT_FILE_DOWNLOAD_CONCURRENCY, 2),
   hsmtFileDownloadDelayMs: toInt(process.env.HSMT_FILE_DOWNLOAD_DELAY_MS, 200),
   hsmtFileDownloadForceRefresh: toBoolean(process.env.HSMT_FILE_DOWNLOAD_FORCE_REFRESH, false),
-  hsmtFileDownloadChunkSize: toPositiveInt(process.env.HSMT_FILE_DOWNLOAD_CHUNK_SIZE, 100)
+  hsmtFileDownloadChunkSize: toPositiveInt(process.env.HSMT_FILE_DOWNLOAD_CHUNK_SIZE, 100),
+  hsmtFileSelectionMode: toStringChoice(
+    process.env.HSMT_FILE_SELECTION_MODE,
+    ["legacy", "compare", "primary-yckt"],
+    "legacy"
+  ),
+  hsmtFileArchiveToolPath: trimValue(process.env.HSMT_FILE_ARCHIVE_TOOL_PATH, "7z"),
+  hsmtFileArchiveExtractTimeoutMs: toPositiveInt(process.env.HSMT_FILE_ARCHIVE_EXTRACT_TIMEOUT_MS, 120000),
+  hsmtFileHeadTimeoutMs: toPositiveInt(process.env.HSMT_FILE_HEAD_TIMEOUT_MS, 15000),
+  hsmtFileRemoteInfoCache: toBoolean(process.env.HSMT_FILE_REMOTE_INFO_CACHE, true)
 };
 
 const sqlServerName = parseSqlServerName(process.env.DB_SERVER, "localhost");
@@ -354,6 +368,11 @@ export const OUTPUT_PATHS = {
   hsmtExtractedDir: join(DATA_JSON_DIR, "05-hsmt", "extracted"),
   hsmtFileDir: join(DATA_JSON_DIR, "05-hsmt", "files"),
   hsmtFileDownloadDir: join(DATA_JSON_DIR, "05-hsmt", "files", "download"),
+  hsmtFileSelectionDir: join(DATA_JSON_DIR, "05-hsmt", "files", "selection"),
+  hsmtFileCacheDir: join(DATA_JSON_DIR, "05-hsmt", "files", "cache"),
+  hsmtFileSelectedSourceDir: join(DATA_JSON_DIR, "05-hsmt", "files", "selected-source"),
+  hsmtFileSelectedPdfDir: join(DATA_JSON_DIR, "05-hsmt", "files", "selected-pdf"),
+  hsmtFileTmpDir: join(DATA_JSON_DIR, "05-hsmt", "files", "tmp"),
   hsmtFileChunkDir: join(DATA_JSON_DIR, "05-hsmt", "files", "chunks"),
   hsmtFileChunkOutputFile: join(DATA_JSON_DIR, "05-hsmt", "files", "chunks", "technical-requirement-file-chunks.ndjson"),
   logDir: DATA_LOG_DIR,

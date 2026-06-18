@@ -47,6 +47,9 @@ test("microservices topology keeps existing request and delay configuration", ()
   assert.equal(hsmt.runtime.batchPrefetch, MICROSERVICES_CONFIG.rabbitMq.workerPrefetch.hsmt);
   assert.equal(hsmtFiles.runtime.concurrency, SCAN_CONFIG.hsmtFileDownloadConcurrency);
   assert.equal(hsmtFiles.runtime.requestDelayMs, SCAN_CONFIG.hsmtFileDownloadDelayMs);
+  assert.equal(hsmtFiles.runtime.selectionMode, SCAN_CONFIG.hsmtFileSelectionMode);
+  assert.equal(hsmtFiles.runtime.archiveToolPath, SCAN_CONFIG.hsmtFileArchiveToolPath);
+  assert.equal(hsmtFiles.writes.some((item) => item.includes("selected-pdf")), true);
   assert.deepEqual(topology.sharedResources.rabbitMq.workerPrefetch, MICROSERVICES_CONFIG.rabbitMq.workerPrefetch);
 });
 

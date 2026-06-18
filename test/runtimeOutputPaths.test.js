@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { normalize } from "node:path";
 import { test } from "node:test";
-import { MICROSERVICES_CONFIG, OUTPUT_PATHS } from "../src/config/appConfig.js";
+import { MICROSERVICES_CONFIG, OUTPUT_PATHS, SCAN_CONFIG } from "../src/config/appConfig.js";
 
 function endsWithPath(filePath, suffix) {
   return normalize(filePath).endsWith(normalize(suffix));
@@ -37,6 +37,11 @@ test("runtime output paths are grouped by pipeline step", () => {
   assert.equal(endsWithPath(OUTPUT_PATHS.hsmtExtractedDir, "src/data/json/05-hsmt/extracted"), true);
   assert.equal(endsWithPath(OUTPUT_PATHS.hsmtFileDir, "src/data/json/05-hsmt/files"), true);
   assert.equal(endsWithPath(OUTPUT_PATHS.hsmtFileDownloadDir, "src/data/json/05-hsmt/files/download"), true);
+  assert.equal(endsWithPath(OUTPUT_PATHS.hsmtFileSelectionDir, "src/data/json/05-hsmt/files/selection"), true);
+  assert.equal(endsWithPath(OUTPUT_PATHS.hsmtFileCacheDir, "src/data/json/05-hsmt/files/cache"), true);
+  assert.equal(endsWithPath(OUTPUT_PATHS.hsmtFileSelectedSourceDir, "src/data/json/05-hsmt/files/selected-source"), true);
+  assert.equal(endsWithPath(OUTPUT_PATHS.hsmtFileSelectedPdfDir, "src/data/json/05-hsmt/files/selected-pdf"), true);
+  assert.equal(endsWithPath(OUTPUT_PATHS.hsmtFileTmpDir, "src/data/json/05-hsmt/files/tmp"), true);
   assert.equal(endsWithPath(OUTPUT_PATHS.hsmtFileChunkDir, "src/data/json/05-hsmt/files/chunks"), true);
   assert.equal(endsWithPath(OUTPUT_PATHS.hsmtFileChunkOutputFile, "src/data/json/05-hsmt/files/chunks/technical-requirement-file-chunks.ndjson"), true);
 });
@@ -56,4 +61,12 @@ test("microservices config exposes Redis, RabbitMQ, object storage, and proxy ma
   assert.equal(MICROSERVICES_CONFIG.proxyManager.failureThreshold > 0, true);
   assert.equal(MICROSERVICES_CONFIG.proxyManager.directFlowKeys.includes("smart-search"), true);
   assert.equal(Array.isArray(MICROSERVICES_CONFIG.proxyManager.flowPools.detail), true);
+});
+
+test("HSMT file download config exposes YCKT selection settings", () => {
+  assert.equal(["legacy", "compare", "primary-yckt"].includes(SCAN_CONFIG.hsmtFileSelectionMode), true);
+  assert.equal(typeof SCAN_CONFIG.hsmtFileArchiveToolPath, "string");
+  assert.equal(typeof SCAN_CONFIG.hsmtFileRemoteInfoCache, "boolean");
+  assert.equal(SCAN_CONFIG.hsmtFileHeadTimeoutMs > 0, true);
+  assert.equal(SCAN_CONFIG.hsmtFileArchiveExtractTimeoutMs > 0, true);
 });
