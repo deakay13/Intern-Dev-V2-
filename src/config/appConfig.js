@@ -205,7 +205,22 @@ export const SCAN_CONFIG = {
   hsmtFileArchiveToolPath: trimValue(process.env.HSMT_FILE_ARCHIVE_TOOL_PATH, "7z"),
   hsmtFileArchiveExtractTimeoutMs: toPositiveInt(process.env.HSMT_FILE_ARCHIVE_EXTRACT_TIMEOUT_MS, 120000),
   hsmtFileHeadTimeoutMs: toPositiveInt(process.env.HSMT_FILE_HEAD_TIMEOUT_MS, 15000),
-  hsmtFileRemoteInfoCache: toBoolean(process.env.HSMT_FILE_REMOTE_INFO_CACHE, true)
+  hsmtFileRemoteInfoCache: toBoolean(process.env.HSMT_FILE_REMOTE_INFO_CACHE, true),
+  hsmtYcktOcrEnabled: toBoolean(process.env.HSMT_YCKT_OCR_ENABLED, false),
+  hsmtYcktOcrJobs: toPositiveInt(process.env.HSMT_YCKT_OCR_JOBS, 2),
+  hsmtYcktOcrLanguages: trimValue(process.env.HSMT_YCKT_OCR_LANGUAGES, "vie"),
+  hsmtYcktPythonPath: trimValue(process.env.HSMT_YCKT_PYTHON_PATH, "python"),
+  hsmtYcktOcrExtraPaths: trimValue(process.env.HSMT_YCKT_OCR_EXTRA_PATHS),
+  hsmtYcktTessdataPrefix: trimValue(process.env.HSMT_YCKT_TESSDATA_PREFIX || process.env.TESSDATA_PREFIX),
+  hsmtYcktNativeFastPath: toBoolean(process.env.HSMT_YCKT_NATIVE_FAST_PATH, true),
+  hsmtYcktNativePdfMinChars: toPositiveInt(process.env.HSMT_YCKT_NATIVE_PDF_MIN_CHARS, 200),
+  hsmtYcktNativePdfCheckPages: toPositiveInt(process.env.HSMT_YCKT_NATIVE_PDF_CHECK_PAGES, 5),
+  hsmtYcktOcrTimeoutMs: toPositiveInt(process.env.HSMT_YCKT_OCR_TIMEOUT_MS, 1200000),
+  hsmtYcktSelectedPdfRetention: toStringChoice(
+    process.env.HSMT_YCKT_SELECTED_PDF_RETENTION,
+    ["keep_all", "ocr_completed_only", "delete_success"],
+    "keep_all"
+  )
 };
 
 const sqlServerName = parseSqlServerName(process.env.DB_SERVER, "localhost");
@@ -284,7 +299,8 @@ export const MICROSERVICES_CONFIG = {
       detail: toPositiveInt(process.env.RABBITMQ_PREFETCH_DETAIL, rabbitMqPrefetch),
       contractorResult: toPositiveInt(process.env.RABBITMQ_PREFETCH_CONTRACTOR_RESULT, rabbitMqPrefetch),
       hoso: toPositiveInt(process.env.RABBITMQ_PREFETCH_HOSO, rabbitMqPrefetch),
-      hsmt: toPositiveInt(process.env.RABBITMQ_PREFETCH_HSMT, 1)
+      hsmt: toPositiveInt(process.env.RABBITMQ_PREFETCH_HSMT, 1),
+      hsmtOcr: toPositiveInt(process.env.RABBITMQ_PREFETCH_HSMT_OCR, 1)
     },
     queues: {
       bulkScanTasks: trimValue(process.env.QUEUE_BULK_SCAN_TASKS, "bulk-scan-tasks"),
@@ -294,6 +310,7 @@ export const MICROSERVICES_CONFIG = {
       hsmtTasks: trimValue(process.env.QUEUE_HSMT_TASKS, "hsmt-tasks"),
       hsmtExtractTasks: trimValue(process.env.QUEUE_HSMT_EXTRACT_TASKS, "hsmt-extract-tasks"),
       hsmtFileDownloadTasks: trimValue(process.env.QUEUE_HSMT_FILE_DOWNLOAD_TASKS, "hsmt-file-download-tasks"),
+      hsmtOcrTasks: trimValue(process.env.QUEUE_HSMT_OCR_TASKS, "hsmt-ocr-tasks"),
       mappingTasks: trimValue(process.env.QUEUE_MAPPING_TASKS, "mapping-tasks"),
       dbImportTasks: trimValue(process.env.QUEUE_DB_IMPORT_TASKS, "db-import-tasks"),
       deadLetter: trimValue(process.env.QUEUE_DEAD_LETTER, "dead-letter-queue")
@@ -375,6 +392,13 @@ export const OUTPUT_PATHS = {
   hsmtFileTmpDir: join(DATA_JSON_DIR, "05-hsmt", "files", "tmp"),
   hsmtFileChunkDir: join(DATA_JSON_DIR, "05-hsmt", "files", "chunks"),
   hsmtFileChunkOutputFile: join(DATA_JSON_DIR, "05-hsmt", "files", "chunks", "technical-requirement-file-chunks.ndjson"),
+  hsmtYcktOcrDir: join(DATA_JSON_DIR, "05-hsmt", "ocr"),
+  hsmtYcktOcrPdfDir: join(DATA_JSON_DIR, "05-hsmt", "ocr-pdf"),
+  hsmtYcktOcrResultsFile: join(DATA_JSON_DIR, "05-hsmt", "ocr", "hsmt-yckt-ocr-results.ndjson"),
+  hsmtYcktOcrFailuresFile: join(DATA_JSON_DIR, "05-hsmt", "ocr", "hsmt-yckt-ocr-failures.ndjson"),
+  hsmtYcktOcrSkipsFile: join(DATA_JSON_DIR, "05-hsmt", "ocr", "hsmt-yckt-ocr-skips.ndjson"),
+  hsmtYcktOcrJournalFile: join(DATA_JSON_DIR, "05-hsmt", "ocr", "hsmt-yckt-ocr-journal.ndjson"),
+  hsmtYcktOcrSummaryFile: join(DATA_JSON_DIR, "05-hsmt", "ocr", "hsmt-yckt-ocr-summary.json"),
   logDir: DATA_LOG_DIR,
   byBidFormDir: join(DATA_JSON_DIR, "02-smart-search", "clean", "detail-input"),
   runtimeTokenFile: join(DATA_JSON_DIR, "01-auth", "runtime-token.json"),

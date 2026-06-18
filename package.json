@@ -39,6 +39,8 @@
     "stream:worker:contractor-result": "node src/microservices/streamingWorker.js --type contractor-result",
     "stream:worker:hoso": "node src/microservices/streamingWorker.js --type hoso",
     "stream:worker:hsmt": "node src/microservices/streamingWorker.js --type hsmt",
+    "stream:hsmt:ocr:publish": "node src/microservices/publishHsmtYcktOcrTasks.js",
+    "stream:worker:hsmt-ocr": "node src/microservices/hsmtYcktOcrWorker.js",
     "infra:up": "docker compose up -d rabbitmq redis",
     "infra:down": "docker compose down",
     "infra:ps": "docker compose ps",

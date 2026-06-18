@@ -50,11 +50,12 @@ test("writeJobResult includes flow context when logger has it", async () => {
 test("flow log contexts cover scheduler and every documented flow from 1 to 8", () => {
   const flowNumbers = new Set(Object.values(FLOW_LOG_CONTEXTS).map((context) => context.flowNumber));
 
-  assert.deepEqual([...flowNumbers].sort(), ["0", "0.1", "1", "2", "3", "3.1", "3.2", "4", "4.1", "5", "5.1", "5.2", "6", "7", "8", "8.1"]);
+  assert.deepEqual([...flowNumbers].sort(), ["0", "0.1", "1", "2", "3", "3.1", "3.2", "4", "4.1", "5", "5.1", "5.2", "5.3", "6", "7", "8", "8.1"]);
   assert.equal(FLOW_LOG_CONTEXTS.scheduler.script, "scheduler:start");
   assert.equal(FLOW_LOG_CONTEXTS.logCleanup.script, "log:cleanup");
   assert.equal(FLOW_LOG_CONTEXTS.gzipCleanup.script, "data:cleanup:gzip");
   assert.equal(FLOW_LOG_CONTEXTS.hsmtExtract.script, "scan:gzip:hsmt:extract");
+  assert.equal(FLOW_LOG_CONTEXTS.hsmtYcktOcr.flowNumber, "5.3");
   assert.equal(FLOW_LOG_CONTEXTS.dbMapping.flowNumber, "6");
 });
 

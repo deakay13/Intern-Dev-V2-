@@ -44,6 +44,13 @@ test("runtime output paths are grouped by pipeline step", () => {
   assert.equal(endsWithPath(OUTPUT_PATHS.hsmtFileTmpDir, "src/data/json/05-hsmt/files/tmp"), true);
   assert.equal(endsWithPath(OUTPUT_PATHS.hsmtFileChunkDir, "src/data/json/05-hsmt/files/chunks"), true);
   assert.equal(endsWithPath(OUTPUT_PATHS.hsmtFileChunkOutputFile, "src/data/json/05-hsmt/files/chunks/technical-requirement-file-chunks.ndjson"), true);
+  assert.equal(endsWithPath(OUTPUT_PATHS.hsmtYcktOcrDir, "src/data/json/05-hsmt/ocr"), true);
+  assert.equal(endsWithPath(OUTPUT_PATHS.hsmtYcktOcrPdfDir, "src/data/json/05-hsmt/ocr-pdf"), true);
+  assert.equal(endsWithPath(OUTPUT_PATHS.hsmtYcktOcrResultsFile, "src/data/json/05-hsmt/ocr/hsmt-yckt-ocr-results.ndjson"), true);
+  assert.equal(endsWithPath(OUTPUT_PATHS.hsmtYcktOcrFailuresFile, "src/data/json/05-hsmt/ocr/hsmt-yckt-ocr-failures.ndjson"), true);
+  assert.equal(endsWithPath(OUTPUT_PATHS.hsmtYcktOcrSkipsFile, "src/data/json/05-hsmt/ocr/hsmt-yckt-ocr-skips.ndjson"), true);
+  assert.equal(endsWithPath(OUTPUT_PATHS.hsmtYcktOcrJournalFile, "src/data/json/05-hsmt/ocr/hsmt-yckt-ocr-journal.ndjson"), true);
+  assert.equal(endsWithPath(OUTPUT_PATHS.hsmtYcktOcrSummaryFile, "src/data/json/05-hsmt/ocr/hsmt-yckt-ocr-summary.json"), true);
 });
 
 test("microservices config exposes Redis, RabbitMQ, object storage, and proxy manager settings", () => {
@@ -51,7 +58,9 @@ test("microservices config exposes Redis, RabbitMQ, object storage, and proxy ma
   assert.equal(MICROSERVICES_CONFIG.redis.runtimeTokenKey, "auth:runtime-token:current");
   assert.equal(MICROSERVICES_CONFIG.rabbitMq.queues.detailTasks, "detail-tasks");
   assert.equal(MICROSERVICES_CONFIG.rabbitMq.queues.hsmtFileDownloadTasks, "hsmt-file-download-tasks");
+  assert.equal(MICROSERVICES_CONFIG.rabbitMq.queues.hsmtOcrTasks, "hsmt-ocr-tasks");
   assert.equal(MICROSERVICES_CONFIG.rabbitMq.workerPrefetch.hsmt, 1);
+  assert.equal(MICROSERVICES_CONFIG.rabbitMq.workerPrefetch.hsmtOcr, 1);
   assert.equal(
     MICROSERVICES_CONFIG.rabbitMq.workerPrefetch.detail,
     MICROSERVICES_CONFIG.rabbitMq.prefetch
@@ -69,4 +78,16 @@ test("HSMT file download config exposes YCKT selection settings", () => {
   assert.equal(typeof SCAN_CONFIG.hsmtFileRemoteInfoCache, "boolean");
   assert.equal(SCAN_CONFIG.hsmtFileHeadTimeoutMs > 0, true);
   assert.equal(SCAN_CONFIG.hsmtFileArchiveExtractTimeoutMs > 0, true);
+});
+
+test("HSMT YCKT OCR config exposes runtime settings", () => {
+  assert.equal(typeof SCAN_CONFIG.hsmtYcktOcrEnabled, "boolean");
+  assert.equal(SCAN_CONFIG.hsmtYcktOcrJobs > 0, true);
+  assert.equal(SCAN_CONFIG.hsmtYcktOcrLanguages, "vie");
+  assert.equal(typeof SCAN_CONFIG.hsmtYcktPythonPath, "string");
+  assert.equal(typeof SCAN_CONFIG.hsmtYcktNativeFastPath, "boolean");
+  assert.equal(SCAN_CONFIG.hsmtYcktNativePdfMinChars > 0, true);
+  assert.equal(SCAN_CONFIG.hsmtYcktNativePdfCheckPages > 0, true);
+  assert.equal(SCAN_CONFIG.hsmtYcktOcrTimeoutMs > 0, true);
+  assert.equal(["keep_all", "ocr_completed_only", "delete_success"].includes(SCAN_CONFIG.hsmtYcktSelectedPdfRetention), true);
 });

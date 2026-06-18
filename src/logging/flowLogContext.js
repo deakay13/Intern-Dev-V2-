@@ -90,6 +90,13 @@ export const FLOW_LOG_CONTEXTS = Object.freeze({
     command: "npm run scan:gzip:hsmt:files",
     phase: "filter-and-download-binary-files"
   },
+  hsmtYcktOcr: {
+    flowNumber: "5.3",
+    flowName: "HSMT YCKT OCR",
+    script: "stream:worker:hsmt-ocr / stream:hsmt:ocr:publish",
+    command: "npm run stream:worker:hsmt-ocr && npm run stream:hsmt:ocr:publish",
+    phase: "ocr-selected-yckt-pdf"
+  },
   dbMapping: {
     flowNumber: "6",
     flowName: "DB mapper",

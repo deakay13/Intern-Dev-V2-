@@ -53,6 +53,8 @@ test("resolves scheduled full pipeline steps and commands", () => {
 
   assert.deepEqual(steps, ["streaming", "hsmt:extract", "db:setup"]);
   assert.equal(commandForScheduledPipelineStep("hsmt:extract"), "npm run scan:gzip:hsmt:extract");
+  assert.equal(commandForScheduledPipelineStep("hsmt:ocr:publish"), "npm run stream:hsmt:ocr:publish");
+  assert.equal(commandForScheduledPipelineStep("hsmt:ocr:worker"), "npm run stream:worker:hsmt-ocr");
 });
 
 test("defaults scheduled pipeline to crawl NDJSON import without mapped JSON artifacts", () => {

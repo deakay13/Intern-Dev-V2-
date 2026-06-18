@@ -41,6 +41,10 @@ npm run scan:gzip:hoso
 npm run scan:gzip:hsmt
 npm run scan:gzip:hsmt:extract
 npm run scan:gzip:hsmt:files -- --dry-run
+# Optional OCR after primary-yckt download:
+# $env:HSMT_FILE_SELECTION_MODE="primary-yckt"; npm run scan:gzip:hsmt:files -- --limit=10
+# npm run stream:worker:hsmt-ocr
+# npm run stream:hsmt:ocr:publish -- --limit=10
 npm run db:setup
 npm run db:import:procurement -- all
 npm run db:import:contract-po
@@ -226,6 +230,38 @@ npm run db:import:contract-po
 ```
 
 Lệnh recovery chỉ dùng các file đã có ở `src/data/json/04-ho-so/**/gzip`, không lấy thêm token và không gọi endpoint.
+
+## HSMT YCKT OCR
+
+OCR la buoc 5.3 sau `scan:gzip:hsmt:files`. Buoc nay khong tai lai file va khong giai nen archive; no chi doc cac row `status="selected"` co `selectedPdfPath` trong `src/data/json/05-hsmt/files/download/yckt-download-manifest.ndjson`.
+
+Dieu kien dau vao:
+
+```powershell
+$env:HSMT_FILE_SELECTION_MODE="primary-yckt"
+npm run scan:gzip:hsmt:files -- --limit=10
+```
+
+Chay pilot OCR qua RabbitMQ:
+
+```powershell
+npm run infra:up
+npm run stream:worker:hsmt-ocr
+npm run stream:hsmt:ocr:publish -- --limit=10
+```
+
+May chay worker OCR can cai Python `pdfplumber`, `ocrmypdf`, Tesseract language `vie` va Ghostscript. `pipeline:streaming:local` chi tu chay OCR khi `HSMT_YCKT_OCR_ENABLED=true`; mac dinh tat de khong lam hong pipeline tren may chua co OCR toolchain. Docker image streaming hien tai chua dong goi OCR toolchain.
+
+Output OCR:
+
+```text
+src/data/json/05-hsmt/ocr/hsmt-yckt-ocr-results.ndjson
+src/data/json/05-hsmt/ocr/hsmt-yckt-ocr-failures.ndjson
+src/data/json/05-hsmt/ocr/hsmt-yckt-ocr-skips.ndjson
+src/data/json/05-hsmt/ocr/hsmt-yckt-ocr-journal.ndjson
+src/data/json/05-hsmt/ocr/hsmt-yckt-ocr-summary.json
+src/data/json/05-hsmt/ocr-pdf/IB...__fileId__file-name.ocr.pdf
+```
 
 ## Folder Output
 

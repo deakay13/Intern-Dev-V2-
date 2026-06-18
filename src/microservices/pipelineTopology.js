@@ -11,6 +11,8 @@ export const MICROSERVICE_IDS = Object.freeze({
   hsmt: "streaming-hsmt-worker-service",
   hsmtExtract: "hsmt-extract-service",
   hsmtFiles: "hsmt-file-download-service",
+  hsmtOcrPublisher: "hsmt-yckt-ocr-publisher-service",
+  hsmtOcr: "hsmt-yckt-ocr-worker-service",
   mapping: "db-mapper-service",
   dbSetup: "db-setup-service",
   dbImport: "db-import-service",
@@ -36,7 +38,13 @@ export const OBJECT_KEY_LAYOUT = Object.freeze({
   hsmtYcktSelection: "05-hsmt/files/selection/yckt-file-selection-manifest.ndjson",
   hsmtYcktSelectedSource: "05-hsmt/files/selected-source/{packageKey}__{fileId}__{fileName}",
   hsmtYcktSelectedPdf: "05-hsmt/files/selected-pdf/{packageKey}__{fileId}__{fileName}",
-  hsmtYcktDownloadManifest: "05-hsmt/files/download/yckt-download-manifest.ndjson"
+  hsmtYcktDownloadManifest: "05-hsmt/files/download/yckt-download-manifest.ndjson",
+  hsmtYcktOcrResults: "05-hsmt/ocr/hsmt-yckt-ocr-results.ndjson",
+  hsmtYcktOcrFailures: "05-hsmt/ocr/hsmt-yckt-ocr-failures.ndjson",
+  hsmtYcktOcrSkips: "05-hsmt/ocr/hsmt-yckt-ocr-skips.ndjson",
+  hsmtYcktOcrJournal: "05-hsmt/ocr/hsmt-yckt-ocr-journal.ndjson",
+  hsmtYcktOcrSummary: "05-hsmt/ocr/hsmt-yckt-ocr-summary.json",
+  hsmtYcktOcrPdf: "05-hsmt/ocr-pdf/{packageKey}__{fileId}__{fileName}.ocr.pdf"
 });
 
 function queueList(queues) {
@@ -251,6 +259,45 @@ export function buildPipelineTopology({
         archiveToolPath: scanConfig.hsmtFileArchiveToolPath
       }
     }),
+    service(MICROSERVICE_IDS.hsmtOcrPublisher, {
+      name: "HSMT YCKT OCR Publisher",
+      flowNumber: "5.3a",
+      script: "stream:hsmt:ocr:publish",
+      role: "Doc manifest download YCKT, loc selected PDF va phat task OCR qua RabbitMQ.",
+      produces: [queues.hsmtOcrTasks],
+      reads: [OBJECT_KEY_LAYOUT.hsmtYcktDownloadManifest],
+      writes: [OBJECT_KEY_LAYOUT.hsmtYcktOcrSkips],
+      runtime: {
+        usesExternalNetwork: false,
+        requirePrimaryYcktMode: true
+      }
+    }),
+    service(MICROSERVICE_IDS.hsmtOcr, {
+      name: "HSMT YCKT OCR Worker",
+      flowNumber: "5.3b",
+      script: "stream:worker:hsmt-ocr",
+      role: "OCR selected PDF YCKT bang pdfplumber/ocrmypdf va ghi searchable PDF cung manifest audit.",
+      consumes: [queues.hsmtOcrTasks],
+      reads: [OBJECT_KEY_LAYOUT.hsmtYcktSelectedPdf],
+      writes: [
+        OBJECT_KEY_LAYOUT.hsmtYcktOcrResults,
+        OBJECT_KEY_LAYOUT.hsmtYcktOcrFailures,
+        OBJECT_KEY_LAYOUT.hsmtYcktOcrJournal,
+        OBJECT_KEY_LAYOUT.hsmtYcktOcrSummary,
+        OBJECT_KEY_LAYOUT.hsmtYcktOcrPdf
+      ],
+      runtime: {
+        enabled: scanConfig.hsmtYcktOcrEnabled,
+        prefetch: microservicesConfig.rabbitMq.workerPrefetch.hsmtOcr,
+        ocrJobs: scanConfig.hsmtYcktOcrJobs,
+        ocrLanguages: scanConfig.hsmtYcktOcrLanguages,
+        nativeFastPath: scanConfig.hsmtYcktNativeFastPath,
+        timeoutMs: scanConfig.hsmtYcktOcrTimeoutMs,
+        selectedPdfRetention: scanConfig.hsmtYcktSelectedPdfRetention,
+        usesExternalNetwork: false,
+        usesOcrToolchain: true
+      }
+    }),
     service(MICROSERVICE_IDS.mapping, {
       name: "DB Mapper Service",
       flowNumber: "6",
@@ -317,6 +364,8 @@ export function buildPipelineTopology({
     edge(MICROSERVICE_IDS.hoso, MICROSERVICE_IDS.hosoExtract, "object storage gzip"),
     edge(MICROSERVICE_IDS.hsmt, MICROSERVICE_IDS.hsmtExtract, queues.hsmtExtractTasks),
     edge(MICROSERVICE_IDS.hsmtExtract, MICROSERVICE_IDS.hsmtFiles, queues.hsmtFileDownloadTasks),
+    edge(MICROSERVICE_IDS.hsmtFiles, MICROSERVICE_IDS.hsmtOcrPublisher, OBJECT_KEY_LAYOUT.hsmtYcktDownloadManifest),
+    edge(MICROSERVICE_IDS.hsmtOcrPublisher, MICROSERVICE_IDS.hsmtOcr, queues.hsmtOcrTasks),
     edge(MICROSERVICE_IDS.hosoExtract, MICROSERVICE_IDS.mapping, queues.mappingTasks),
     edge(MICROSERVICE_IDS.hsmtExtract, MICROSERVICE_IDS.mapping, queues.mappingTasks),
     edge(MICROSERVICE_IDS.mapping, MICROSERVICE_IDS.dbSetup, queues.dbImportTasks),

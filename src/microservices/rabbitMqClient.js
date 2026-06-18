@@ -5,14 +5,16 @@ export const STREAMING_ROUTING_KEYS = Object.freeze({
   detail: "task.detail",
   contractorResult: "task.contractor-result",
   hoso: "task.hoso",
-  hsmt: "task.hsmt"
+  hsmt: "task.hsmt",
+  hsmtOcr: "task.hsmt-ocr"
 });
 
 export const STREAMING_QUEUE_BY_WORKER = Object.freeze({
   detail: MICROSERVICES_CONFIG.rabbitMq.queues.detailTasks,
   contractorResult: MICROSERVICES_CONFIG.rabbitMq.queues.contractorResultTasks,
   hoso: MICROSERVICES_CONFIG.rabbitMq.queues.hosoTasks,
-  hsmt: MICROSERVICES_CONFIG.rabbitMq.queues.hsmtTasks
+  hsmt: MICROSERVICES_CONFIG.rabbitMq.queues.hsmtTasks,
+  hsmtOcr: MICROSERVICES_CONFIG.rabbitMq.queues.hsmtOcrTasks
 });
 
 export async function connectRabbitMq() {

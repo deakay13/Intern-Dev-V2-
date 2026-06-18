@@ -18,6 +18,8 @@ test("microservices topology follows the diagram dependencies", () => {
   assert.equal(edgeKeys.has(`${MICROSERVICE_IDS.detail}->${MICROSERVICE_IDS.hsmt}`), true);
   assert.equal(edgeKeys.has(`${MICROSERVICE_IDS.hsmt}->${MICROSERVICE_IDS.hsmtExtract}`), true);
   assert.equal(edgeKeys.has(`${MICROSERVICE_IDS.hsmtExtract}->${MICROSERVICE_IDS.hsmtFiles}`), true);
+  assert.equal(edgeKeys.has(`${MICROSERVICE_IDS.hsmtFiles}->${MICROSERVICE_IDS.hsmtOcrPublisher}`), true);
+  assert.equal(edgeKeys.has(`${MICROSERVICE_IDS.hsmtOcrPublisher}->${MICROSERVICE_IDS.hsmtOcr}`), true);
   assert.equal(edgeKeys.has(`${MICROSERVICE_IDS.mapping}->${MICROSERVICE_IDS.dbSetup}`), true);
   assert.equal(edgeKeys.has(`${MICROSERVICE_IDS.dbSetup}->${MICROSERVICE_IDS.dbImport}`), true);
 });
@@ -30,6 +32,7 @@ test("microservices topology keeps existing request and delay configuration", ()
   const hoso = findService(topology, MICROSERVICE_IDS.hoso);
   const hsmt = findService(topology, MICROSERVICE_IDS.hsmt);
   const hsmtFiles = findService(topology, MICROSERVICE_IDS.hsmtFiles);
+  const hsmtOcr = findService(topology, MICROSERVICE_IDS.hsmtOcr);
 
   assert.equal(bulk.runtime.concurrency, SCAN_CONFIG.concurrency);
   assert.equal(detail.runtime.concurrencyPerGroup, SCAN_CONFIG.detailConcurrencyPerGroup);
@@ -50,6 +53,11 @@ test("microservices topology keeps existing request and delay configuration", ()
   assert.equal(hsmtFiles.runtime.selectionMode, SCAN_CONFIG.hsmtFileSelectionMode);
   assert.equal(hsmtFiles.runtime.archiveToolPath, SCAN_CONFIG.hsmtFileArchiveToolPath);
   assert.equal(hsmtFiles.writes.some((item) => item.includes("selected-pdf")), true);
+  assert.equal(hsmtOcr.runtime.prefetch, MICROSERVICES_CONFIG.rabbitMq.workerPrefetch.hsmtOcr);
+  assert.equal(hsmtOcr.runtime.ocrJobs, SCAN_CONFIG.hsmtYcktOcrJobs);
+  assert.equal(hsmtOcr.runtime.ocrLanguages, SCAN_CONFIG.hsmtYcktOcrLanguages);
+  assert.equal(hsmtOcr.runtime.nativeFastPath, SCAN_CONFIG.hsmtYcktNativeFastPath);
+  assert.equal(hsmtOcr.writes.some((item) => item.includes("ocr-pdf")), true);
   assert.deepEqual(topology.sharedResources.rabbitMq.workerPrefetch, MICROSERVICES_CONFIG.rabbitMq.workerPrefetch);
 });
 
@@ -61,6 +69,7 @@ test("microservices topology exposes configured queues and proxy dependencies", 
   assert.equal(queueList.has(MICROSERVICES_CONFIG.rabbitMq.queues.detailTasks), true);
   assert.equal(queueList.has(MICROSERVICES_CONFIG.rabbitMq.queues.contractorResultTasks), true);
   assert.equal(queueList.has(MICROSERVICES_CONFIG.rabbitMq.queues.hsmtTasks), true);
+  assert.equal(queueList.has(MICROSERVICES_CONFIG.rabbitMq.queues.hsmtOcrTasks), true);
   assert.equal(queueList.has(MICROSERVICES_CONFIG.rabbitMq.queues.dbImportTasks), true);
   assert.deepEqual(proxiedServices.sort(), [
     MICROSERVICE_IDS.bulk,

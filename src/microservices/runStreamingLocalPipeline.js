@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { SCAN_CONFIG } from "../config/appConfig.js";
 
 const WORKER_SCRIPTS = [
   { key: "detail", script: "stream:worker:detail" },
@@ -78,6 +79,16 @@ export async function runStreamingLocalPipeline() {
     await Promise.race([hsmtWorkersDone, allWorkersDone]);
     for (const script of POST_STREAMING_SCRIPTS) {
       await runNpmScript(script);
+    }
+    if (SCAN_CONFIG.hsmtYcktOcrEnabled) {
+      const ocrWorker = startNpmScript("stream:worker:hsmt-ocr");
+      try {
+        await runNpmScript("stream:hsmt:ocr:publish");
+        await ocrWorker.done;
+      } catch (error) {
+        stopWorkers([ocrWorker]);
+        throw error;
+      }
     }
     await allWorkersDone;
   } catch (error) {

@@ -197,7 +197,7 @@ async function runWorkerTask(workerType, runtime, task, logger) {
 
 export async function runStreamingWorker(workerType) {
   const queueName = STREAMING_QUEUE_BY_WORKER[workerType];
-  if (!queueName) {
+  if (!queueName || !WORKER_CONTEXTS[workerType]) {
     throw new Error(`Unsupported streaming worker type: ${workerType}`);
   }
 
