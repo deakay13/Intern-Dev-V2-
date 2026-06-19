@@ -124,5 +124,12 @@ export const FLOW_LOG_CONTEXTS = Object.freeze({
     script: "db:import:contract-po",
     command: "npm run db:import:contract-po",
     phase: "insert-database"
+  },
+  hsmtYcktFileImport: {
+    flowNumber: "8.2",
+    flowName: "HSMT YCKT file import",
+    script: "db:import:hsmt-yckt-files",
+    command: "npm run db:import:hsmt-yckt-files",
+    phase: "update-hosomoithau-filetailieu"
   }
 });

@@ -328,12 +328,20 @@ export function buildPipelineTopology({
     service(MICROSERVICE_IDS.dbImport, {
       name: "DB Import Service",
       flowNumber: "8",
-      script: "db:import:procurement / db:import:contract-po",
-      role: "Map tu NDJSON crawl/raw va insert/upsert du lieu vao SQL Server.",
+      script: "db:import:procurement / db:import:contract-po / db:import:hsmt-yckt-files",
+      role: "Map tu NDJSON crawl/raw va insert/upsert du lieu vao SQL Server; cap nhat FileTaiLieu HSMT bang selected YCKT PDF/OCR metadata.",
       consumes: [queues.dbImportTasks],
-      reads: [OBJECT_KEY_LAYOUT.smartSearchFiltered, OBJECT_KEY_LAYOUT.detailRaw, OBJECT_KEY_LAYOUT.contractorResultRaw, OBJECT_KEY_LAYOUT.hosoClean],
+      reads: [
+        OBJECT_KEY_LAYOUT.smartSearchFiltered,
+        OBJECT_KEY_LAYOUT.detailRaw,
+        OBJECT_KEY_LAYOUT.contractorResultRaw,
+        OBJECT_KEY_LAYOUT.hosoClean,
+        OBJECT_KEY_LAYOUT.hsmtYcktDownloadManifest,
+        OBJECT_KEY_LAYOUT.hsmtYcktOcrResults
+      ],
       runtime: {
-        usesSqlServer: true
+        usesSqlServer: true,
+        updatesHoSoMoiThauFileTaiLieu: true
       }
     }),
     service(MICROSERVICE_IDS.proxyManager, {

@@ -33,6 +33,7 @@ test("microservices topology keeps existing request and delay configuration", ()
   const hsmt = findService(topology, MICROSERVICE_IDS.hsmt);
   const hsmtFiles = findService(topology, MICROSERVICE_IDS.hsmtFiles);
   const hsmtOcr = findService(topology, MICROSERVICE_IDS.hsmtOcr);
+  const dbImport = findService(topology, MICROSERVICE_IDS.dbImport);
 
   assert.equal(bulk.runtime.concurrency, SCAN_CONFIG.concurrency);
   assert.equal(detail.runtime.concurrencyPerGroup, SCAN_CONFIG.detailConcurrencyPerGroup);
@@ -61,6 +62,8 @@ test("microservices topology keeps existing request and delay configuration", ()
   assert.equal(hsmtOcr.runtime.ocrLanguages, SCAN_CONFIG.hsmtYcktOcrLanguages);
   assert.equal(hsmtOcr.runtime.nativeFastPath, SCAN_CONFIG.hsmtYcktNativeFastPath);
   assert.equal(hsmtOcr.writes.some((item) => item.includes("ocr-pdf")), true);
+  assert.equal(dbImport.reads.some((item) => item.includes("yckt-download-manifest")), true);
+  assert.equal(dbImport.runtime.updatesHoSoMoiThauFileTaiLieu, true);
   assert.deepEqual(topology.sharedResources.rabbitMq.workerPrefetch, MICROSERVICES_CONFIG.rabbitMq.workerPrefetch);
 });
 

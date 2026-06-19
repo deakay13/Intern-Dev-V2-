@@ -18,6 +18,7 @@
     "db:setup": "node src/db/setupDatabase.js",
     "db:import:procurement": "node src/db/importProcurementCrawlGroup.js",
     "db:import:contract-po": "node src/db/importContractPoRecords.js",
+    "db:import:hsmt-yckt-files": "node src/db/importHsmtYcktFiles.js",
     "microservices:topology": "node src/microservices/printPipelineTopology.js",
     "proxy:probe": "node src/microservices/probeProxyShareToken.js",
     "pipeline:streaming:local": "node src/microservices/runStreamingLocalPipeline.js",

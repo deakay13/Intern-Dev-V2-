@@ -48,6 +48,7 @@ npm run scan:gzip:hsmt:files -- --dry-run
 npm run db:setup
 npm run db:import:procurement -- all
 npm run db:import:contract-po
+npm run db:import:hsmt-yckt-files
 ```
 
 Kiểm tra code:
@@ -219,6 +220,7 @@ Các script hiện dùng:
 - `npm run db:setup`: tạo database/schema/bảng nghiệp vụ nếu chưa có.
 - `npm run db:import:procurement`: đọc NDJSON crawl của Luồng 2/3, map cột cần trong DB layer và insert; dùng `-- all` để import đủ 3 nhóm.
 - `npm run db:import:contract-po`: đọc raw Contract PO NDJSON, normalize trong DB layer rồi insert `ThongTinChuYeuHopDong`, `ThongTinChiTietHopDong` và các bảng cha liên quan.
+- `npm run db:import:hsmt-yckt-files`: đọc `yckt-download-manifest.ndjson` và OCR results nếu có, chỉ lấy PDF đã validate, nối theo `notifyNo -> HoSoMoiThau.tbmtId` và cập nhật `HoSoMoiThau.FileTaiLieu`.
 - `npm test`: chạy test suite bằng `node --test`.
 - `npm run test:coverage`: chạy toàn bộ test và in coverage bằng Node test coverage.
 
