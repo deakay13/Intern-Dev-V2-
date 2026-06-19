@@ -200,7 +200,7 @@ export const SCAN_CONFIG = {
   hsmtFileSelectionMode: toStringChoice(
     process.env.HSMT_FILE_SELECTION_MODE,
     ["legacy", "compare", "primary-yckt"],
-    "legacy"
+    "primary-yckt"
   ),
   hsmtFileArchiveToolPath: trimValue(process.env.HSMT_FILE_ARCHIVE_TOOL_PATH, "7z"),
   hsmtFileArchiveExtractTimeoutMs: toPositiveInt(process.env.HSMT_FILE_ARCHIVE_EXTRACT_TIMEOUT_MS, 120000),
