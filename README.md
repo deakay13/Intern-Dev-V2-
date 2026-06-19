@@ -179,7 +179,7 @@ Các biến chính:
 - `STREAMING_DETAIL_HSMT_BATCH_SIZE=100`: số detail record Luồng 3.1 gom lại trước khi publish một batch HSMT cho Luồng 5.
 - `STREAMING_PURGE_QUEUES_ON_START=true`: xóa task cũ trước run mới.
 - `STREAMING_WORKER_STOP_ON_DONE=true`: worker tự dừng khi nhận message `done`.
-- `RABBITMQ_PREFETCH=3`: số message mặc định một worker được giữ chưa ack. Có thể tách theo worker bằng `RABBITMQ_PREFETCH_DETAIL`, `RABBITMQ_PREFETCH_CONTRACTOR_RESULT`, `RABBITMQ_PREFETCH_HOSO`, `RABBITMQ_PREFETCH_HSMT`; profile hiện tại giữ HSMT `1` và hoso `2` để tránh nghẽn proxy.
+- `RABBITMQ_PREFETCH=3`: số message mặc định một worker được giữ chưa ack. Có thể tách theo worker bằng `RABBITMQ_PREFETCH_DETAIL`, `RABBITMQ_PREFETCH_CONTRACTOR_RESULT`, `RABBITMQ_PREFETCH_HOSO`, `RABBITMQ_PREFETCH_HSMT`; profile nhanh hiện tại giữ Hoso `4` và HSMT `2` để tăng tốc nhưng vẫn không nhân thêm nhiều consumer cùng queue.
 - `PROXY_MANAGER_FAILURE_THRESHOLD=2`: proxy bị lỗi retryable đủ 2 lần liên tiếp sẽ bị đưa vào cooldown.
 - `PROXY_MANAGER_DEFAULT_COOLDOWN_MS=180000`: proxy đang cooldown bị bỏ qua trong round-robin; nếu toàn bộ proxy đều cooldown thì worker fallback direct để tránh timeout dây chuyền.
 
@@ -543,18 +543,29 @@ DETAIL_CONTRACTOR_RESULT_ENABLED=true
 DETAIL_CONTRACTOR_RESULT_FORCE_REFRESH=false
 DETAIL_CONTRACTOR_RESULT_REQUIRED=false
 
-CONTRACT_PO_CONCURRENCY=3
-CONTRACT_PO_REQUEST_DELAY_MS=250
+CONTRACT_PO_CONCURRENCY=4
+CONTRACT_PO_REQUEST_DELAY_MS=150
 CONTRACT_PO_PIPELINE_ENABLED=true
 CONTRACT_PO_SOURCE_MODE=filtered-list-discovery
-CONTRACT_PO_LIST_CONCURRENCY=3
-CONTRACT_PO_DETAIL_CONCURRENCY=3
-CONTRACT_PO_LIST_REQUEST_DELAY_MS=250
-CONTRACT_PO_DETAIL_REQUEST_DELAY_MS=250
+CONTRACT_PO_LIST_CONCURRENCY=4
+CONTRACT_PO_DETAIL_CONCURRENCY=4
+CONTRACT_PO_LIST_REQUEST_DELAY_MS=150
+CONTRACT_PO_DETAIL_REQUEST_DELAY_MS=150
 CONTRACT_PO_FORCE_REFRESH=false
-CONTRACT_PO_MAX_ATTEMPTS=12
-CONTRACT_PO_COOLDOWN_MS=180000
-CONTRACT_PO_COOLDOWN_EVERY_FAILURES=3
+CONTRACT_PO_MAX_ATTEMPTS=8
+CONTRACT_PO_COOLDOWN_MS=90000
+CONTRACT_PO_COOLDOWN_EVERY_FAILURES=5
+
+HSMT_CONCURRENCY_PER_GROUP=4
+HSMT_REQUEST_DELAY_MS=150
+HSMT_MAX_ATTEMPTS=8
+HSMT_COOLDOWN_MS=90000
+HSMT_COOLDOWN_EVERY_FAILURES=5
+HSMT_FILE_DOWNLOAD_CONCURRENCY=4
+HSMT_FILE_DOWNLOAD_DELAY_MS=100
+HSMT_FILE_DOWNLOAD_TIMEOUT_MS=30000
+HSMT_FILE_DOWNLOAD_RETRY_DELAY_MS=5000
+HSMT_FILE_DOWNLOAD_MAX_ATTEMPTS=3
 
 DB_SERVER=localhost
 DB_PORT=1433
@@ -586,18 +597,23 @@ Ghi chú:
 - `DETAIL_CONTRACTOR_RESULT_REQUIRED=false`: nếu endpoint mới lỗi sau retry, Luồng 3 vẫn giữ detail chính và ghi lỗi trong raw/manifest.
 - `CONTRACT_PO_PIPELINE_ENABLED=true`: giữ bật Luồng 4 Contract PO dạng pipeline.
 - `CONTRACT_PO_SOURCE_MODE=filtered-list-discovery`: Luồng 4 đọc `filtered.ndjson`, gọi list theo `notifyNo`, bỏ response rỗng và đẩy contract có dữ liệu sang detail queue.
-- `CONTRACT_PO_CONCURRENCY=3` và `CONTRACT_PO_REQUEST_DELAY_MS=250`: cấu hình mặc định dùng chung nếu không tách list/detail.
-- `CONTRACT_PO_LIST_CONCURRENCY=3` và `CONTRACT_PO_LIST_REQUEST_DELAY_MS=250`: nhóm worker gọi `list-contract-for-po`.
-- `CONTRACT_PO_DETAIL_CONCURRENCY=3` và `CONTRACT_PO_DETAIL_REQUEST_DELAY_MS=250`: nhóm worker gọi `detail-by-id-for-po`.
+- `CONTRACT_PO_CONCURRENCY=4` và `CONTRACT_PO_REQUEST_DELAY_MS=150`: cấu hình mặc định dùng chung nếu không tách list/detail.
+- `CONTRACT_PO_LIST_CONCURRENCY=4` và `CONTRACT_PO_LIST_REQUEST_DELAY_MS=150`: nhóm worker gọi `list-contract-for-po`.
+- `CONTRACT_PO_DETAIL_CONCURRENCY=4` và `CONTRACT_PO_DETAIL_REQUEST_DELAY_MS=150`: nhóm worker gọi `detail-by-id-for-po`.
+- `CONTRACT_PO_MAX_ATTEMPTS=8`, `CONTRACT_PO_COOLDOWN_EVERY_FAILURES=5`, `CONTRACT_PO_COOLDOWN_MS=90000`: retry đủ để vượt lỗi mạng ngắn, nhưng không giữ task quá lâu khi endpoint/proxy nghẽn.
+- `HSMT_CONCURRENCY_PER_GROUP=4` và `HSMT_REQUEST_DELAY_MS=150`: Luồng 5 tăng số request HSMT song song trong một batch detail-ready.
+- `HSMT_FILE_DOWNLOAD_CONCURRENCY=4` và `HSMT_FILE_DOWNLOAD_DELAY_MS=100`: Luồng 5.2 tải 4 file binary đồng thời.
+- `HSMT_FILE_DOWNLOAD_TIMEOUT_MS=30000`, `HSMT_FILE_DOWNLOAD_RETRY_DELAY_MS=5000`, `HSMT_FILE_DOWNLOAD_MAX_ATTEMPTS=3`: file lỗi timeout nhanh và nhường slot, tránh một file hỏng kéo cả chunk nhiều phút.
 
 ## Tối Ưu Gzip
 
-- Hệ thống chỉ lưu `.gz` khi response từ server có `content-encoding: gzip`.
-- Nếu endpoint trả HTML bị chặn, JSON thường, hoặc response không có gzip header, job đánh dấu retryable error và không tự nén lại thành `.gz`.
+- Hệ thống ưu tiên lưu `.gz` khi response từ server có `content-encoding: gzip`.
+- Nếu endpoint trả JSON object/array hợp lệ nhưng không có gzip header, job tự nén JSON đó thành `.gz` để giữ cấu trúc lưu trữ nhất quán.
+- Nếu endpoint trả HTML bị chặn, text không phải JSON, hoặc JSON primitive không đúng shape, job vẫn đánh dấu retryable error và không lưu `.gz`.
 - Luồng 2 và Luồng 3 decode JSON từ response gzip để tạo NDJSON crawl/raw ngay trong job.
 - Luồng 4 tải list discovery từ `filtered.ndjson`, lưu list `.gz`/raw/clean NDJSON ở `04-ho-so/list` và đẩy contract có dữ liệu sang detail queue ngay.
 - Luồng 4 tải detail raw gzip xuống file trước, rồi mới giải nén/parse từ file để giảm việc giữ đồng thời raw buffer và decoded buffer trong RAM.
-- Với `filtered-list-discovery`, Luồng 4 chạy pipeline list/detail: list và detail có thể cùng chạy; trần an toàn hiện tại là `3` request list và `3` request detail.
+- Với `filtered-list-discovery`, Luồng 4 chạy pipeline list/detail: list và detail có thể cùng chạy; trần nhanh hiện tại là `4` request list và `4` request detail.
 - Adaptive concurrency chỉ thay đổi tốc độ trong phạm vi trần `.env`; nó không vượt quá `DETAIL_CONCURRENCY_PER_GROUP`. Pha detail Contract PO dùng số worker cố định theo `CONTRACT_PO_DETAIL_CONCURRENCY`.
 
 ## Cấu Trúc Code

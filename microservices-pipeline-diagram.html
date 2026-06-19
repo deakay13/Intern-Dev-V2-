@@ -489,16 +489,16 @@
         <text x="788" y="692" text-anchor="middle" class="title">Ho-so Worker</text>
         <text x="788" y="714" text-anchor="middle" class="sub">Luồng 4</text>
         <text x="788" y="734" text-anchor="middle" class="tiny">consume hoso-tasks</text>
-        <text x="788" y="752" text-anchor="middle" class="tiny">list 3 request, delay 250ms</text>
-        <text x="788" y="770" text-anchor="middle" class="tiny">detail 3 request, delay 250ms; prefetch 2</text>
+        <text x="788" y="752" text-anchor="middle" class="tiny">list 4 request, delay 150ms</text>
+        <text x="788" y="770" text-anchor="middle" class="tiny">detail 4 request, delay 150ms; prefetch 4</text>
         <text x="788" y="788" text-anchor="middle" class="tiny">ghi Contract PO gzip + ndjson</text>
 
         <rect x="960" y="664" width="255" height="142" class="box worker"></rect>
         <text x="1088" y="692" text-anchor="middle" class="title">HSMT Worker</text>
         <text x="1088" y="714" text-anchor="middle" class="sub">Luồng 5</text>
         <text x="1088" y="734" text-anchor="middle" class="tiny">consume hsmt batch từ Luồng 3.1</text>
-        <text x="1088" y="752" text-anchor="middle" class="tiny">2 request/group, delay 300ms</text>
-        <text x="1088" y="770" text-anchor="middle" class="tiny">prefetch 1 để không vượt cấu hình HSMT</text>
+        <text x="1088" y="752" text-anchor="middle" class="tiny">4 request/group, delay 150ms</text>
+        <text x="1088" y="770" text-anchor="middle" class="tiny">prefetch 2, retry/cooldown ngắn hơn</text>
         <text x="1088" y="788" text-anchor="middle" class="tiny">ghi HSMT gzip + ndjson</text>
 
         <path d="M760 494 C610 590, 280 590, 188 664" class="arrow"></path>
@@ -647,10 +647,10 @@
             <tr><td>2 smart-search</td><td><code>CONCURRENCY=10</code></td><td>không có delay riêng</td></tr>
             <tr><td>3.1 detail</td><td><code>2 nhóm x 2 request</code></td><td><code>DETAIL_REQUEST_DELAY_MS=250</code>, streaming <code>prefetch=3</code></td></tr>
             <tr><td>3.2 contractor-result</td><td><code>2 nhóm x 2 request</code></td><td><code>DETAIL_REQUEST_DELAY_MS=250</code>, streaming <code>prefetch=3</code></td></tr>
-            <tr><td>4 Contract PO list</td><td><code>3 request</code></td><td><code>250ms</code>, worker <code>prefetch=2</code></td></tr>
-            <tr><td>4 Contract PO detail</td><td><code>3 request</code></td><td><code>250ms</code></td></tr>
-            <tr><td>5 HSMT</td><td><code>2 request/group</code></td><td><code>300ms</code>, worker <code>prefetch=1</code></td></tr>
-            <tr><td>5.2 file download</td><td><code>2 request</code></td><td><code>200ms</code></td></tr>
+            <tr><td>4 Contract PO list</td><td><code>4 request</code></td><td><code>150ms</code>, worker <code>prefetch=4</code></td></tr>
+            <tr><td>4 Contract PO detail</td><td><code>4 request</code></td><td><code>150ms</code></td></tr>
+            <tr><td>5 HSMT</td><td><code>4 request/group</code></td><td><code>150ms</code>, worker <code>prefetch=2</code></td></tr>
+            <tr><td>5.2 file download</td><td><code>4 request</code></td><td><code>100ms</code>, timeout <code>30000ms</code>, retry <code>3</code> lần</td></tr>
           </tbody>
         </table>
       </article>
@@ -1266,10 +1266,10 @@
           <thead><tr><th>Lỗi</th><th>Cách xử lý</th><th>Kết quả log</th></tr></thead>
           <tbody>
             <tr><td>Redis chưa có token</td><td>Worker fallback về file token nếu đọc Redis lỗi.</td><td><code>WARN Cannot read runtime token...</code></td></tr>
-            <tr><td>HTTP timeout/ECONNRESET</td><td>Đánh dấu retryable, chờ <code>RETRY_DELAY_MS=30000</code>, thử lại.</td><td><code>WARN ... retry</code></td></tr>
-            <tr><td>Proxy timeout lặp lại</td><td>Sau <code>PROXY_MANAGER_FAILURE_THRESHOLD=2</code>, proxy bị đưa vào cooldown <code>180000ms</code>; router bỏ qua proxy đó, tất cả proxy lỗi thì fallback direct.</td><td><code>proxyRoutingSummary().coolingDown</code></td></tr>
+            <tr><td>HTTP timeout/ECONNRESET</td><td>Đánh dấu retryable; HSMT file dùng retry riêng <code>HSMT_FILE_DOWNLOAD_RETRY_DELAY_MS=5000</code>, các request gzip dùng cấu hình retry/cooldown theo luồng.</td><td><code>WARN ... retry</code></td></tr>
+            <tr><td>Proxy timeout lặp lại</td><td>Proxy lỗi bị đưa vào cooldown; Luồng 4/5 dùng cooldown ngắn hơn theo <code>CONTRACT_PO_COOLDOWN_MS=90000</code> và <code>HSMT_COOLDOWN_MS=90000</code>.</td><td><code>proxyRoutingSummary().coolingDown</code></td></tr>
             <tr><td>Nhiều tín hiệu block/network</td><td>Cooldown theo cấu hình từng luồng.</td><td><code>cooling down...</code></td></tr>
-            <tr><td>Response không phải gzip</td><td>Không tự nén giả, đánh dấu lỗi để retry/fail đúng.</td><td><code>failed with non-gzip response</code></td></tr>
+            <tr><td>Response không phải gzip</td><td>Nếu body là JSON object/array hợp lệ thì tự nén thành gzip; nếu là HTML/text/JSON sai shape thì retry/fail đúng.</td><td><code>normalizedFromNonGzipJson=true</code> hoặc <code>failed with non-gzip response</code></td></tr>
             <tr><td>Task fail sau max attempt</td><td>Ghi failed counter, worker vẫn ack message để không kẹt queue.</td><td><code>ERROR streaming worker task failed</code></td></tr>
             <tr><td>Nhận <code>done</code> sớm</td><td>Worker không thoát ngay, đợi <code>processed >= expectedTasks</code>.</td><td><code>INFO streaming worker received done</code></td></tr>
             <tr><td>DB thiếu FK/identity</td><td>Import dừng trong transaction, ghi lỗi cụ thể bảng/cột.</td><td><code>status=failed</code> kèm message.</td></tr>

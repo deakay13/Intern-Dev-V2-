@@ -254,6 +254,9 @@ export function buildPipelineTopology({
       runtime: {
         concurrency: scanConfig.hsmtFileDownloadConcurrency,
         requestDelayMs: scanConfig.hsmtFileDownloadDelayMs,
+        requestTimeoutMs: scanConfig.hsmtFileDownloadTimeoutMs,
+        retryDelayMs: scanConfig.hsmtFileDownloadRetryDelayMs,
+        maxAttempts: scanConfig.hsmtFileDownloadMaxAttempts,
         chunkSize: scanConfig.hsmtFileDownloadChunkSize,
         selectionMode: scanConfig.hsmtFileSelectionMode,
         archiveToolPath: scanConfig.hsmtFileArchiveToolPath

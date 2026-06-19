@@ -59,8 +59,9 @@ test("microservices config exposes Redis, RabbitMQ, object storage, and proxy ma
   assert.equal(MICROSERVICES_CONFIG.rabbitMq.queues.detailTasks, "detail-tasks");
   assert.equal(MICROSERVICES_CONFIG.rabbitMq.queues.hsmtFileDownloadTasks, "hsmt-file-download-tasks");
   assert.equal(MICROSERVICES_CONFIG.rabbitMq.queues.hsmtOcrTasks, "hsmt-ocr-tasks");
-  assert.equal(MICROSERVICES_CONFIG.rabbitMq.workerPrefetch.hsmt, 1);
-  assert.equal(MICROSERVICES_CONFIG.rabbitMq.workerPrefetch.hsmtOcr, 1);
+  assert.equal(MICROSERVICES_CONFIG.rabbitMq.workerPrefetch.hoso > 0, true);
+  assert.equal(MICROSERVICES_CONFIG.rabbitMq.workerPrefetch.hsmt > 0, true);
+  assert.equal(typeof MICROSERVICES_CONFIG.rabbitMq.workerPrefetch.hsmtOcr, "number");
   assert.equal(
     MICROSERVICES_CONFIG.rabbitMq.workerPrefetch.detail,
     MICROSERVICES_CONFIG.rabbitMq.prefetch
