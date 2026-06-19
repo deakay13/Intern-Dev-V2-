@@ -333,16 +333,20 @@ function selectedSourcePathFor(entry, paths) {
     entry.remoteFileName || entry.fileName,
     `${entry.fileId}${entry.fileExt || getYcktFileExtension(entry.fileName) || ".bin"}`
   );
+  const group = entry.sourceGroup || "unknown";
   return join(
-    paths.selectedSourceDir,
-    `${safeGroupFileName(entry.packageKey || entry.notifyNo || "UNKNOWN")}__${safeGroupFileName(entry.fileId)}__${fileName}`
+    paths.downloadDir,
+    group,
+    `${safeGroupFileName(entry.notifyNo || entry.packageKey || "UNKNOWN")}__${safeGroupFileName(entry.fileId)}__${fileName}`
   );
 }
 
 function selectedPdfPathFor(entry, selectedPdfName, paths) {
+  const group = entry.sourceGroup || "unknown";
   return join(
-    paths.selectedPdfDir,
-    `${safeGroupFileName(entry.packageKey || entry.notifyNo || "UNKNOWN")}__${safeGroupFileName(entry.fileId)}__${safeYcktFileName(selectedPdfName, "selected.pdf")}`
+    paths.downloadDir,
+    group,
+    `${safeGroupFileName(entry.notifyNo || entry.packageKey || "UNKNOWN")}__${safeGroupFileName(entry.fileId)}__${safeYcktFileName(selectedPdfName, "selected.pdf")}`
   );
 }
 
@@ -801,8 +805,6 @@ export async function downloadSelectedYcktFiles({
   };
 
   await Promise.all([
-    fs.mkdir(paths.selectedSourceDir, { recursive: true }),
-    fs.mkdir(paths.selectedPdfDir, { recursive: true }),
     fs.mkdir(paths.downloadDir, { recursive: true }),
     fs.mkdir(paths.cacheDir, { recursive: true }),
     fs.mkdir(paths.tmpDir, { recursive: true })
@@ -845,8 +847,7 @@ export async function downloadSelectedYcktFiles({
     skipFile: paths.downloadSkipsFile,
     journalFile: paths.downloadJournalFile,
     remoteInfoCacheFile: useRemoteInfoCache ? paths.remoteInfoCacheFile : null,
-    selectedSourceDir: paths.selectedSourceDir,
-    selectedPdfDir: paths.selectedPdfDir,
+    downloadDir: paths.downloadDir,
     totalGroups: selectionRows.length,
     selected: selectedRows.length,
     failed: failures.length,
