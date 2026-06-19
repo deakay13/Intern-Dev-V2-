@@ -298,6 +298,8 @@ export const MICROSERVICES_CONFIG = {
     exchange: trimValue(process.env.RABBITMQ_EXCHANGE, "msc.pipeline"),
     deadLetterExchange: trimValue(process.env.RABBITMQ_DLX, "msc.pipeline.dlx"),
     prefetch: rabbitMqPrefetch,
+    connectAttempts: toPositiveInt(process.env.RABBITMQ_CONNECT_ATTEMPTS, 30),
+    connectRetryDelayMs: toPositiveInt(process.env.RABBITMQ_CONNECT_RETRY_DELAY_MS, 2000),
     workerPrefetch: {
       detail: toPositiveInt(process.env.RABBITMQ_PREFETCH_DETAIL, rabbitMqPrefetch),
       contractorResult: toPositiveInt(process.env.RABBITMQ_PREFETCH_CONTRACTOR_RESULT, rabbitMqPrefetch),

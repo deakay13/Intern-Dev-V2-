@@ -60,6 +60,15 @@ function normalizeExistingSourceValue(value) {
   if (value === null || value === undefined) {
     return { kind: "null", value: null };
   }
+  if (Array.isArray(value)) {
+    let joined = value.filter(Boolean).map(String).join(", ");
+    if (joined.length > 255) {
+      joined = joined.substring(0, 252) + "...";
+    }
+    return joined === ""
+      ? { kind: "blank", value: EMPTY_SOURCE_VALUE }
+      : { kind: "value", value: joined };
+  }
   if (typeof value === "string") {
     const trimmed = value.trim();
     return trimmed === ""

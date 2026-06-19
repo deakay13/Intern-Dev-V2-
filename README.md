@@ -181,6 +181,7 @@ Các biến chính:
 - `STREAMING_PURGE_QUEUES_ON_START=true`: xóa task cũ trước run mới.
 - `STREAMING_WORKER_STOP_ON_DONE=true`: worker tự dừng khi nhận message `done`.
 - `RABBITMQ_PREFETCH=3`: số message mặc định một worker được giữ chưa ack. Có thể tách theo worker bằng `RABBITMQ_PREFETCH_DETAIL`, `RABBITMQ_PREFETCH_CONTRACTOR_RESULT`, `RABBITMQ_PREFETCH_HOSO`, `RABBITMQ_PREFETCH_HSMT`; profile nhanh hiện tại giữ Hoso `4` và HSMT `2` để tăng tốc nhưng vẫn không nhân thêm nhiều consumer cùng queue.
+- `RABBITMQ_CONNECT_ATTEMPTS=30`, `RABBITMQ_CONNECT_RETRY_DELAY_MS=2000`: số lần worker/publisher thử kết nối lại RabbitMQ khi Docker vừa khởi động và cổng `5672` chưa nhận kết nối.
 - `PROXY_MANAGER_FAILURE_THRESHOLD=2`: proxy bị lỗi retryable đủ 2 lần liên tiếp sẽ bị đưa vào cooldown.
 - `PROXY_MANAGER_DEFAULT_COOLDOWN_MS=180000`: proxy đang cooldown bị bỏ qua trong round-robin; nếu toàn bộ proxy đều cooldown thì worker fallback direct để tránh timeout dây chuyền.
 

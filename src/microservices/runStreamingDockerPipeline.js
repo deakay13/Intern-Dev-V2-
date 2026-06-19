@@ -32,6 +32,32 @@ function runCommand(label, command, args) {
   });
 }
 
+function runCommandStatus(command, args) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const child = spawn(command, args, {
+      cwd: process.cwd(),
+      stdio: "ignore",
+      shell: false
+    });
+
+    function finish(code) {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      resolve(code);
+    }
+
+    child.on("error", () => finish(1));
+    child.on("exit", (code) => finish(code ?? 1));
+  });
+}
+
+function delay(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 function spawnCommand(label, command, args) {
   const child = spawn(command, args, {
     cwd: process.cwd(),
@@ -67,8 +93,40 @@ function startService(service) {
   return composeSpawn(service, ["run", "--rm", service]);
 }
 
-async function main() {
+export async function waitForCommandReady(label, runStatus, {
+  attempts = 60,
+  retryDelayMs = 1000,
+  wait = delay
+} = {}) {
+  const maxAttempts = Math.max(1, Number(attempts) || 1);
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    const code = await runStatus();
+    if (code === 0) {
+      return { label, attempts: attempt };
+    }
+    if (attempt < maxAttempts) {
+      await wait(retryDelayMs);
+    }
+  }
+  throw new Error(`${label} did not become ready after ${maxAttempts} attempts`);
+}
+
+function waitForComposeService(label, service, commandArgs, options) {
+  return waitForCommandReady(
+    label,
+    () => runCommandStatus(COMPOSE[0], [...COMPOSE.slice(1), "exec", "-T", service, ...commandArgs]),
+    options
+  );
+}
+
+export async function waitForComposeInfra(options = {}) {
+  await waitForComposeService("rabbitmq", "rabbitmq", ["rabbitmq-diagnostics", "-q", "ping"], options);
+  await waitForComposeService("redis", "redis", ["redis-cli", "ping"], options);
+}
+
+export async function main() {
   await compose("infra", ["up", "-d", "rabbitmq", "redis"]);
+  await waitForComposeInfra();
   await runService("auth-redis-service");
 
   const workers = WORKER_SERVICES.map(({ key, service }) => ({
@@ -101,7 +159,9 @@ async function main() {
   }
 }
 
-main().catch((error) => {
-  console.error(error.message);
-  process.exitCode = 1;
-});
+if (process.argv[1]?.endsWith("runStreamingDockerPipeline.js")) {
+  main().catch((error) => {
+    console.error(error.message);
+    process.exitCode = 1;
+  });
+}

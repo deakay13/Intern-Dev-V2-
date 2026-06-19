@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 
 const DEFAULT_STEPS = [
   "streaming",
+  "detail:extract",
   "db:setup",
   "db:import:procurement",
   "db:import:contract-po",
@@ -16,6 +17,7 @@ const STEP_COMMANDS = {
   "hsmt:files": () => "npm run scan:gzip:hsmt:files",
   "hsmt:ocr:publish": () => "npm run stream:hsmt:ocr:publish",
   "hsmt:ocr:worker": () => "npm run stream:worker:hsmt-ocr",
+  "detail:extract": () => "node src/scan/extractDetailGzip.js",
   "db:setup": () => "npm run db:setup",
   "db:import:procurement": () => "npm run db:import:procurement -- all",
   "db:import:contract-po": () => "npm run db:import:contract-po",

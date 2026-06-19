@@ -17,11 +17,55 @@ export const STREAMING_QUEUE_BY_WORKER = Object.freeze({
   hsmtOcr: MICROSERVICES_CONFIG.rabbitMq.queues.hsmtOcrTasks
 });
 
-export async function connectRabbitMq() {
-  const connection = await amqp.connect(MICROSERVICES_CONFIG.rabbitMq.url);
-  const channel = await connection.createChannel();
-  await channel.prefetch(MICROSERVICES_CONFIG.rabbitMq.prefetch);
-  return { connection, channel };
+const RETRYABLE_RABBITMQ_CONNECT_CODES = new Set([
+  "ECONNREFUSED",
+  "ECONNRESET",
+  "ETIMEDOUT",
+  "ENOTFOUND",
+  "EAI_AGAIN"
+]);
+
+function delay(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+export function isRetryableRabbitMqConnectionError(error) {
+  return RETRYABLE_RABBITMQ_CONNECT_CODES.has(error?.code);
+}
+
+export async function connectRabbitMq({
+  url = MICROSERVICES_CONFIG.rabbitMq.url,
+  prefetch = MICROSERVICES_CONFIG.rabbitMq.prefetch,
+  attempts = MICROSERVICES_CONFIG.rabbitMq.connectAttempts,
+  retryDelayMs = MICROSERVICES_CONFIG.rabbitMq.connectRetryDelayMs,
+  amqpClient = amqp,
+  wait = delay
+} = {}) {
+  const maxAttempts = Math.max(1, Number(attempts) || 1);
+  let lastError = null;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    let connection = null;
+    try {
+      connection = await amqpClient.connect(url);
+      const channel = await connection.createChannel();
+      await channel.prefetch(prefetch);
+      return { connection, channel };
+    } catch (error) {
+      lastError = error;
+      try {
+        await connection?.close?.();
+      } catch {
+        // Preserve the original connection error.
+      }
+      if (attempt >= maxAttempts || !isRetryableRabbitMqConnectionError(error)) {
+        throw error;
+      }
+      await wait(retryDelayMs);
+    }
+  }
+
+  throw lastError;
 }
 
 export async function closeRabbitMq(connection, channel) {
