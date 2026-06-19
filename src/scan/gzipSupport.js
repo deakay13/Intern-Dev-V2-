@@ -413,22 +413,64 @@ export function isGzipContentEncoding(contentEncoding = "") {
   return String(contentEncoding ?? "").toLowerCase().includes("gzip");
 }
 
+function nonGzipResponseError({ response, label, contentEncoding, decodedBuffer }) {
+  const error = new Error(
+    `${label} was not returned as gzip. content-encoding=${contentEncoding || "none"}.`
+  );
+  error.code = "ENON_GZIP_RESPONSE";
+  error.retryable = true;
+  error.statusCode = response.statusCode ?? null;
+  error.contentEncoding = contentEncoding || null;
+  error.responsePreview = decodedBuffer
+    ? decodedBuffer.toString("utf-8", 0, Math.min(decodedBuffer.length, 160))
+    : "";
+  return error;
+}
+
+function assertJsonObjectLike(decodedBuffer, response, label, contentEncoding) {
+  let json;
+  try {
+    json = JSON.parse(decodedBuffer.toString("utf-8"));
+  } catch {
+    throw nonGzipResponseError({ response, label, contentEncoding, decodedBuffer });
+  }
+
+  if (!json || typeof json !== "object") {
+    throw nonGzipResponseError({ response, label, contentEncoding, decodedBuffer });
+  }
+}
+
+function gzipJsonBuffer(decodedBuffer, response, label, contentEncoding) {
+  assertJsonObjectLike(decodedBuffer, response, label, contentEncoding);
+  return zlib.gzipSync(decodedBuffer);
+}
+
+export function normalizeNonGzipJsonResponse(response, label = "response") {
+  const contentEncoding = response.headers?.["content-encoding"] ?? "";
+  if (isGzipContentEncoding(contentEncoding)) {
+    return false;
+  }
+
+  const decodedBuffer = response.decodedBuffer ?? decodeResponse(response.buffer, contentEncoding);
+  const gzippedBuffer = gzipJsonBuffer(decodedBuffer, response, label, contentEncoding);
+  response.buffer = gzippedBuffer;
+  response.decodedBuffer = decodedBuffer;
+  response.originalContentEncoding = contentEncoding || null;
+  response.normalizedFromNonGzipJson = true;
+  response.headers = {
+    ...(response.headers ?? {}),
+    "content-encoding": "gzip",
+    "x-original-content-encoding": contentEncoding || "none"
+  };
+  return true;
+}
+
 export function assertGzipResponse(response, label = "response") {
   if (isGzipContentEncoding(response.headers?.["content-encoding"])) {
     return;
   }
 
-  const error = new Error(
-    `${label} was not returned as gzip. content-encoding=${response.headers?.["content-encoding"] ?? "none"}.`
-  );
-  error.code = "ENON_GZIP_RESPONSE";
-  error.retryable = true;
-  error.statusCode = response.statusCode ?? null;
-  error.contentEncoding = response.headers?.["content-encoding"] ?? null;
-  error.responsePreview = response.decodedBuffer
-    ? response.decodedBuffer.toString("utf-8", 0, Math.min(response.decodedBuffer.length, 160))
-    : "";
-  throw error;
+  normalizeNonGzipJsonResponse(response, label);
 }
 
 export async function requestGzipToFile(url, options, body, filePath, label = "response") {
@@ -464,14 +506,26 @@ export async function requestGzipToFile(url, options, body, filePath, label = "r
 
     const contentEncoding = response.headers["content-encoding"] ?? "";
     if (!isGzipContentEncoding(contentEncoding)) {
-      const preview = await collectBodyPreview(response.body);
-      const error = new Error(`${label} was not returned as gzip. content-encoding=${contentEncoding || "none"}.`);
-      error.code = "ENON_GZIP_RESPONSE";
-      error.retryable = true;
-      error.statusCode = response.statusCode ?? null;
-      error.contentEncoding = contentEncoding || null;
-      error.responsePreview = preview;
-      throw error;
+      const { decodedBuffer } = await collectBody(response.body, contentEncoding);
+      const gzippedBuffer = gzipJsonBuffer(decodedBuffer, {
+        statusCode: response.statusCode
+      }, label, contentEncoding);
+      await writeFileAtomic(filePath, gzippedBuffer);
+
+      recordProxySuccess(route);
+      return {
+        statusCode: response.statusCode ?? 0,
+        headers: {
+          ...response.headers,
+          "content-encoding": "gzip",
+          "x-original-content-encoding": contentEncoding || "none"
+        },
+        filePath,
+        bytes: gzippedBuffer.length,
+        contentEncoding: "gzip",
+        originalContentEncoding: contentEncoding || null,
+        normalizedFromNonGzipJson: true
+      };
     }
 
     await fs.mkdir(dirname(filePath), { recursive: true });

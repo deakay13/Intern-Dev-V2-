@@ -24,12 +24,12 @@ const GROUP_SOURCES = [
   }
 ];
 
-const REQUEST_TIMEOUT_MS = SCAN_CONFIG.requestTimeoutMs;
-const RETRY_DELAY_MS = SCAN_CONFIG.retryDelayMs;
+const REQUEST_TIMEOUT_MS = SCAN_CONFIG.hsmtFileDownloadTimeoutMs;
+const RETRY_DELAY_MS = SCAN_CONFIG.hsmtFileDownloadRetryDelayMs;
 const FORCE_REFRESH = SCAN_CONFIG.hsmtFileDownloadForceRefresh;
 const CONCURRENCY = SCAN_CONFIG.hsmtFileDownloadConcurrency;
 const DELAY_MS = Math.max(0, SCAN_CONFIG.hsmtFileDownloadDelayMs);
-const MAX_ATTEMPTS = SCAN_CONFIG.hsmtMaxAttempts;
+const MAX_ATTEMPTS = SCAN_CONFIG.hsmtFileDownloadMaxAttempts;
 const CHUNK_SIZE = SCAN_CONFIG.hsmtFileDownloadChunkSize;
 const LIST_FILE = join(OUTPUT_PATHS.hsmtFileDir, "technical-requirement-files.ndjson");
 const MANIFEST_FILE = join(OUTPUT_PATHS.hsmtFileDir, "technical-requirement-files-manifest.json");

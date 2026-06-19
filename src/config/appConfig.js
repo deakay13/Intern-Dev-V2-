@@ -190,6 +190,9 @@ export const SCAN_CONFIG = {
   hsmtCooldownEveryFailures: toPositiveInt(process.env.HSMT_COOLDOWN_EVERY_FAILURES, 3),
   hsmtFileDownloadConcurrency: toPositiveInt(process.env.HSMT_FILE_DOWNLOAD_CONCURRENCY, 2),
   hsmtFileDownloadDelayMs: toInt(process.env.HSMT_FILE_DOWNLOAD_DELAY_MS, 200),
+  hsmtFileDownloadTimeoutMs: toPositiveInt(process.env.HSMT_FILE_DOWNLOAD_TIMEOUT_MS, toPositiveInt(process.env.REQUEST_TIMEOUT_MS, 30000)),
+  hsmtFileDownloadRetryDelayMs: toPositiveInt(process.env.HSMT_FILE_DOWNLOAD_RETRY_DELAY_MS, toPositiveInt(process.env.RETRY_DELAY_MS, 30000)),
+  hsmtFileDownloadMaxAttempts: toPositiveInt(process.env.HSMT_FILE_DOWNLOAD_MAX_ATTEMPTS, toPositiveInt(process.env.HSMT_MAX_ATTEMPTS, 12)),
   hsmtFileDownloadForceRefresh: toBoolean(process.env.HSMT_FILE_DOWNLOAD_FORCE_REFRESH, false),
   hsmtFileDownloadChunkSize: toPositiveInt(process.env.HSMT_FILE_DOWNLOAD_CHUNK_SIZE, 100)
 };

@@ -46,7 +46,8 @@ test("microservices config exposes Redis, RabbitMQ, object storage, and proxy ma
   assert.equal(MICROSERVICES_CONFIG.redis.runtimeTokenKey, "auth:runtime-token:current");
   assert.equal(MICROSERVICES_CONFIG.rabbitMq.queues.detailTasks, "detail-tasks");
   assert.equal(MICROSERVICES_CONFIG.rabbitMq.queues.hsmtFileDownloadTasks, "hsmt-file-download-tasks");
-  assert.equal(MICROSERVICES_CONFIG.rabbitMq.workerPrefetch.hsmt, 1);
+  assert.equal(MICROSERVICES_CONFIG.rabbitMq.workerPrefetch.hoso, 4);
+  assert.equal(MICROSERVICES_CONFIG.rabbitMq.workerPrefetch.hsmt, 2);
   assert.equal(
     MICROSERVICES_CONFIG.rabbitMq.workerPrefetch.detail,
     MICROSERVICES_CONFIG.rabbitMq.prefetch
