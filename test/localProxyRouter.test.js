@@ -9,7 +9,31 @@ import {
   resolveProxyRoute
 } from "../src/microservices/localProxyRouter.js";
 
-test("local proxy router keeps configured direct flows on the machine IP", () => {
+test("local proxy router keeps configured direct flows on the machine IP", async (t) => {
+  const previous = {
+    enabled: MICROSERVICES_CONFIG.proxyManager.enabled,
+    mode: MICROSERVICES_CONFIG.proxyManager.mode,
+    directFlowKeys: [...MICROSERVICES_CONFIG.proxyManager.directFlowKeys],
+    flowPools: Object.fromEntries(
+      Object.entries(MICROSERVICES_CONFIG.proxyManager.flowPools).map(([key, value]) => [key, [...value]])
+    )
+  };
+  t.after(async () => {
+    MICROSERVICES_CONFIG.proxyManager.enabled = previous.enabled;
+    MICROSERVICES_CONFIG.proxyManager.mode = previous.mode;
+    MICROSERVICES_CONFIG.proxyManager.directFlowKeys = previous.directFlowKeys;
+    MICROSERVICES_CONFIG.proxyManager.flowPools = previous.flowPools;
+    await closeProxyAgents();
+  });
+
+  MICROSERVICES_CONFIG.proxyManager.enabled = true;
+  MICROSERVICES_CONFIG.proxyManager.mode = "local-pool";
+  MICROSERVICES_CONFIG.proxyManager.directFlowKeys = ["smart-search"];
+  MICROSERVICES_CONFIG.proxyManager.flowPools = {
+    ...MICROSERVICES_CONFIG.proxyManager.flowPools,
+    "smart-search": ["http://127.0.0.1:8080"]
+  };
+
   const route = resolveProxyRoute("smart-search");
   assert.equal(route.mode, "direct");
   assert.equal(route.proxyUrl, null);

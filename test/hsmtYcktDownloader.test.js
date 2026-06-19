@@ -25,6 +25,13 @@ async function removeTempDir(root) {
   }
 }
 
+async function readNdjsonRows(filePath) {
+  return (await fs.readFile(filePath, "utf8"))
+    .split(/\r?\n/)
+    .filter(Boolean)
+    .map((line) => JSON.parse(line));
+}
+
 function ycktCandidate(overrides = {}) {
   return {
     packageKey: "IB-TEST",
@@ -343,14 +350,8 @@ test("falls back to the next candidate when primary PDF is invalid", async (t) =
     ]
   });
 
-  const manifestRows = (await fs.readFile(paths.downloadManifestFile, "utf8"))
-    .trim()
-    .split(/\r?\n/)
-    .map((line) => JSON.parse(line));
-  const failureRows = (await fs.readFile(paths.downloadFailuresFile, "utf8"))
-    .trim()
-    .split(/\r?\n/)
-    .map((line) => JSON.parse(line));
+  const manifestRows = await readNdjsonRows(paths.downloadManifestFile);
+  const failureRows = await readNdjsonRows(paths.downloadFailuresFile);
 
   assert.equal(summary.selected, 1);
   assert.equal(summary.failed, 1);

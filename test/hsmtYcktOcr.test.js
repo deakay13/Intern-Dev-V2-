@@ -13,7 +13,7 @@ import {
 
 async function tempRoot(t, prefix = "tmp-hsmt-ocr-") {
   const root = await fs.mkdtemp(join(process.cwd(), prefix));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
   return root;
 }
 

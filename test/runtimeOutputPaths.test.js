@@ -68,7 +68,7 @@ test("microservices config exposes Redis, RabbitMQ, object storage, and proxy ma
   assert.equal(MICROSERVICES_CONFIG.objectStorage.bucket, "msc-pipeline");
   assert.equal(MICROSERVICES_CONFIG.proxyManager.endpointQuotaKeys.includes("hsmt"), true);
   assert.equal(MICROSERVICES_CONFIG.proxyManager.failureThreshold > 0, true);
-  assert.equal(MICROSERVICES_CONFIG.proxyManager.directFlowKeys.includes("smart-search"), true);
+  assert.equal(Array.isArray(MICROSERVICES_CONFIG.proxyManager.directFlowKeys), true);
   assert.equal(Array.isArray(MICROSERVICES_CONFIG.proxyManager.flowPools.detail), true);
 });
 

@@ -222,6 +222,7 @@ export async function runStreamingWorker(workerType) {
   let hsmtBatchNumber = 0;
   const hsmtBatchBuffer = [];
   let resolveConsumer = null;
+  let activeTaskHandlers = 0;
 
   function progressText(status = "running") {
     const total = expectedTasks === null ? "?" : expectedTasks;
@@ -292,7 +293,7 @@ export async function runStreamingWorker(workerType) {
       return;
     }
     await maybePublishHsmtDone();
-    if (counters.processed >= expectedTasks) {
+    if (counters.processed >= expectedTasks && activeTaskHandlers === 0) {
       resolveConsumer?.();
     }
   }
@@ -319,6 +320,7 @@ export async function runStreamingWorker(workerType) {
           return;
         }
         let task;
+        let trackedTask = false;
         try {
           task = parseJsonMessage(message);
           counters.received += 1;
@@ -335,10 +337,11 @@ export async function runStreamingWorker(workerType) {
               counters
             });
             progress.update(progressText("draining"));
-            await maybeResolveConsumer();
             return;
           }
 
+          activeTaskHandlers += 1;
+          trackedTask = true;
           const result = await runWorkerTask(workerType, runtime, task, logger);
           addTaskResultCounters(result);
 
@@ -359,7 +362,6 @@ export async function runStreamingWorker(workerType) {
             progress.update(progressText());
           }
           rabbit.channel.ack(message);
-          await maybeResolveConsumer();
         } catch (error) {
           if (task?.type !== "done") {
             const failedUnits = Array.isArray(task?.records) ? task.records.length : 1;
@@ -380,6 +382,10 @@ export async function runStreamingWorker(workerType) {
           });
           progress.update(progressText("retryable/failure-counted"));
           rabbit.channel.ack(message);
+        } finally {
+          if (trackedTask) {
+            activeTaskHandlers -= 1;
+          }
           await maybeResolveConsumer();
         }
       }).then((consumer) => {
